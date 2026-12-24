@@ -1,0 +1,81 @@
+{
+  "studioName": "Ashen Sanctum AI Game Studio",
+  "projectPath": "d:/game tbe/AshenSanctum",
+  "targetEngine": "Unity 3D (2022.3 LTS / Unity 6, Built-in Render Pipeline)",
+  "agents": [
+    {
+      "id": "game-designer",
+      "role": "Lead Game Designer & Technical Architect",
+      "ownedPaths": [
+        "docs/GDD.md",
+        "docs/ARCHITECTURE.md"
+      ],
+      "responsibilities": [
+        "Core loop, progression curves, enemy/weapon/relic balance",
+        "Strict C# namespace, class, interface, and event contracts"
+      ]
+    },
+    {
+      "id": "core-engineer",
+      "role": "Senior Unity C# Gameplay Engineer",
+      "ownedPaths": [
+        "AshenSanctum/Assets/Scripts/Core/",
+        "AshenSanctum/Assets/Scripts/Player/",
+        "AshenSanctum/Assets/Scripts/Combat/",
+        "AshenSanctum/Assets/Scripts/Enemies/",
+        "AshenSanctum/Assets/Scripts/Progression/"
+      ],
+      "responsibilities": [
+        "GameManager, GameState, IsometricCamera, ObjectPool",
+        "PlayerController (WASD + Dash + Stats + Health)",
+        "Auto-aim WeaponSystem, 5 Gothic weapons/spells, projectiles",
+        "EnemyController, 5 enemy types + Boss, WaveDirector, EXP gems, UpgradeSystem"
+      ]
+    },
+    {
+      "id": "art-vfx-engineer",
+      "role": "Procedural 3D Artist, VFX & Audio Programmer",
+      "ownedPaths": [
+        "AshenSanctum/Assets/Scripts/Procedural/",
+        "AshenSanctum/Assets/Scripts/VFX/",
+        "AshenSanctum/Assets/Scripts/Audio/"
+      ],
+      "responsibilities": [
+        "Procedural Gothic Cathedral Courtyard Arena & moody lighting/fog",
+        "Procedural low-poly articulated 3D meshes for player, enemies, boss, pickups",
+        "Particle VFX library, boss telegraphs, floating damage numbers",
+        "Procedural PCM AudioClip synthesizer for Gothic SFX and ambient music"
+      ]
+    },
+    {
+      "id": "ui-scene-engineer",
+      "role": "UI/UX & Unity Build Pipeline Engineer",
+      "ownedPaths": [
+        "AshenSanctum/Assets/Scripts/UI/",
+        "AshenSanctum/Assets/Scripts/Bootstrap/",
+        "AshenSanctum/Assets/Editor/",
+        "AshenSanctum/Assets/Scenes/",
+        "AshenSanctum/Packages/",
+        "AshenSanctum/ProjectSettings/"
+      ],
+      "responsibilities": [
+        "Programmatic Dark Gothic UI (Title, HUD, Level-Up Cards, Pause, Game Over, Victory)",
+        "Zero-setup GameBootstrap that builds and runs the full game on Play",
+        "Unity project scaffolding, MainArena.unity scene, Editor setup menu"
+      ]
+    },
+    {
+      "id": "qa-reviewer",
+      "role": "Principal QA & Static Analysis Engineer",
+      "ownedPaths": [
+        "AshenSanctum/",
+        "docs/QA_REPORT.md"
+      ],
+      "responsibilities": [
+        "Cross-file C# symbol, signature, and namespace verification",
+        "C# 9.0 & Unity 2022.3/6 API compatibility checks",
+        "Runtime safety audit (nulls, Time.timeScale, restarts, EventSystem, AudioListener, Scene GUIDs)"
+      ]
+    }
+  ]
+}

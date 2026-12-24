@@ -1,0 +1,94 @@
+# ==============================================================================
+# Unity Project Ignores (Repository Root & AshenSanctum/ Subfolder)
+# ==============================================================================
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emory[Cc]aptures/
+/[Rr]ecordings/
+
+AshenSanctum/[Ll]ibrary/
+AshenSanctum/[Tt]emp/
+AshenSanctum/[Oo]bj/
+AshenSanctum/[Bb]uild/
+AshenSanctum/[Bb]uilds/
+AshenSanctum/[Ll]ogs/
+AshenSanctum/[Uu]ser[Ss]ettings/
+AshenSanctum/[Mm]emory[Cc]aptures/
+AshenSanctum/[Rr]ecordings/
+
+# Never ignore Asset meta files
+!*.meta
+
+# Asset Store & JetBrains Rider Editor plugin caches
+/[Aa]ssets/AssetStoreTools*
+AshenSanctum/[Aa]ssets/AssetStoreTools*
+/[Aa]ssets/Plugins/Editor/JetBrains*
+AshenSanctum/[Aa]ssets/Plugins/Editor/JetBrains*
+
+# ==============================================================================
+# IDE & Generated Project Files (Visual Studio / Rider / VS Code)
+# ==============================================================================
+.vs/
+.vscode/
+.idea/
+.gradle/
+.consulo/
+ExportedObj/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Unity generated meta / crash logs
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+
+# ==============================================================================
+# Build Outputs, Xcode Artifacts & Packaged Binaries
+# ==============================================================================
+*.ipa
+*.app
+*.xcarchive
+*.apk
+*.aab
+*.unitypackage
+DerivedData/
+dist/
+ios-xcode/
+ipa-staging/
+alf-output/
+
+# ==============================================================================
+# Unity License Files (NEVER commit .alf or .ulf to Git!)
+# ==============================================================================
+*.alf
+*.ulf
+
+# ==============================================================================
+# OS Files (macOS / Windows)
+# ==============================================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Desktop.ini

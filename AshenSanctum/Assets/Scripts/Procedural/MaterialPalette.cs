@@ -1,0 +1,688 @@
+using System;
+using UnityEngine;
+
+namespace AshenSanctum
+{
+    /// <summary>
+    /// Shared static cache of Gothic dark-fantasy materials and procedural textures.
+    /// Guarantees zero pink shaders across Unity 2022.3 LTS and Unity 6 Built-in RP.
+    /// </summary>
+    public static class MaterialPalette
+    {
+        // High-contrast Gothic Dark Fantasy Color Constants
+        public static readonly Color ObsidianColor = new Color(0.106f, 0.098f, 0.125f, 1f);        // #1B1920
+        public static readonly Color GraniteColor = new Color(0.184f, 0.173f, 0.220f, 1f);         // #2F2C38
+        public static readonly Color AntiqueGoldColor = new Color(0.784f, 0.608f, 0.294f, 1f);     // #C89B4B
+        public static readonly Color CrimsonCloakColor = new Color(0.478f, 0.071f, 0.125f, 1f);    // #7A1220
+        public static readonly Color BoneIvoryColor = new Color(0.812f, 0.780f, 0.706f, 1f);       // #CFC7B4
+        public static readonly Color BloodGlowColor = new Color(0.878f, 0.118f, 0.216f, 1f);       // #E01E37
+        public static readonly Color SoulCyanColor = new Color(0.231f, 0.957f, 0.984f, 1f);        // #3BF4FB
+        public static readonly Color AbyssVioletColor = new Color(0.616f, 0.306f, 0.867f, 1f);     // #9D4EDD
+        public static readonly Color HolyGoldColor = new Color(1.000f, 0.820f, 0.400f, 1f);        // #FFD166
+        public static readonly Color BrimstoneOrangeColor = new Color(1.000f, 0.369f, 0.102f, 1f); // #FF5E1A
+        public static readonly Color HealGreenColor = new Color(0.290f, 0.871f, 0.502f, 1f);       // #4ADE80
+
+        // Contract-required Shared Materials
+        public static Material ObsidianStone { get; private set; }
+        public static Material WeatheredGranite { get; private set; }
+        public static Material CrackedFloorStone { get; private set; }
+        public static Material SanctumRuneFloor { get; private set; }
+        public static Material AgedIron { get; private set; }
+        public static Material DarkSteel { get; private set; }
+        public static Material AntiqueGold { get; private set; }
+        public static Material CrimsonCloak { get; private set; }
+        public static Material BloodGlow { get; private set; }
+        public static Material SoulCyanGlow { get; private set; }
+        public static Material AbyssVioletGlow { get; private set; }
+        public static Material HolyGoldGlow { get; private set; }
+        public static Material BrimstoneOrangeGlow { get; private set; }
+        public static Material BoneIvory { get; private set; }
+        public static Material GhoulFlesh { get; private set; }
+        public static Material AcolyteRobe { get; private set; }
+        public static Material WraithMist { get; private set; }
+        public static Material HitFlashWhite { get; private set; }
+        public static Material ShadowDecal { get; private set; }
+
+        // Extended Track B Shared Materials (zero per-object allocation)
+        public static Material DarkLeather { get; private set; }
+        public static Material RustyBlade { get; private set; }
+        public static Material GhoulEyeGlow { get; private set; }
+        public static Material HealGreenGlow { get; private set; }
+        public static Material BossArmor { get; private set; }
+        public static Material BossMantle { get; private set; }
+        public static Material WallStone { get; private set; }
+        public static Material GravestoneStone { get; private set; }
+        public static Material OuterEarth { get; private set; }
+        public static Material ParticleAdditive { get; private set; }
+        public static Material ParticleAlphaBlended { get; private set; }
+        public static Material StainedGlassCrimson { get; private set; }
+        public static Material ScytheAuraMat { get; private set; }
+        public static Material SoulLanternHaloMat { get; private set; }
+        public static Material FlamePoolRingMat { get; private set; }
+        public static Material FlamePoolCoreMat { get; private set; }
+        public static Material BossAuraRingMat { get; private set; }
+
+        private static Texture2D _cobblestoneTex;
+        private static Texture2D _sanctumDecalTex;
+        private static Texture2D _radialGlowTex;
+        private static Texture2D _wallStoneTex;
+        private static Texture2D _runeRingTex;
+        private static bool _initialized;
+
+        public static void Initialize()
+        {
+            if (_initialized && ObsidianStone != null && ParticleAdditive != null)
+            {
+                return;
+            }
+
+            // Ensure procedural textures exist first
+            Texture2D cobble = GetCobblestoneTexture();
+            Texture2D wallTex = GetWallStoneTexture();
+            Texture2D sanctumDecal = GetSanctumFloorDecalTexture();
+            Texture2D radialGlow = GetRadialGlowTexture();
+
+            // Stone & Architectural Materials
+            ObsidianStone = CreateOpaqueMaterial(ObsidianColor, 0.12f, 0.34f);
+            WeatheredGranite = CreateOpaqueMaterial(GraniteColor, 0.06f, 0.22f, wallTex);
+            WallStone = CreateOpaqueMaterial(new Color(0.165f, 0.155f, 0.195f, 1f), 0.05f, 0.18f, wallTex);
+            WallStone.mainTextureScale = new Vector2(2f, 1.5f);
+
+            GravestoneStone = CreateOpaqueMaterial(new Color(0.22f, 0.21f, 0.25f, 1f), 0.04f, 0.15f);
+            OuterEarth = CreateOpaqueMaterial(new Color(0.068f, 0.060f, 0.082f, 1f), 0.0f, 0.08f);
+
+            CrackedFloorStone = CreateOpaqueMaterial(new Color(0.68f, 0.65f, 0.74f, 1f), 0.05f, 0.24f, cobble);
+            CrackedFloorStone.mainTextureScale = new Vector2(14f, 14f);
+
+            SanctumRuneFloor = CreateTransparentTexturedMaterial(
+                new Color(0.85f, 0.12f, 0.22f, 0.72f),
+                sanctumDecal,
+                true);
+            SanctumRuneFloor.renderQueue = 2995;
+
+            // Metals & Cloth
+            AgedIron = CreateOpaqueMaterial(new Color(0.17f, 0.17f, 0.20f, 1f), 0.68f, 0.38f);
+            DarkSteel = CreateOpaqueMaterial(new Color(0.24f, 0.25f, 0.31f, 1f), 0.78f, 0.54f);
+            AntiqueGold = CreateOpaqueMaterial(AntiqueGoldColor, 0.82f, 0.62f);
+            DarkLeather = CreateOpaqueMaterial(new Color(0.14f, 0.10f, 0.11f, 1f), 0.08f, 0.28f);
+            RustyBlade = CreateOpaqueMaterial(new Color(0.34f, 0.22f, 0.18f, 1f), 0.52f, 0.28f);
+
+            CrimsonCloak = CreateEmissiveMaterial(
+                CrimsonCloakColor,
+                new Color(0.45f, 0.04f, 0.08f, 1f),
+                0.35f,
+                0.05f,
+                0.22f);
+
+            // Vivid Emissive Gameplay Accents
+            BloodGlow = CreateEmissiveMaterial(BloodGlowColor, BloodGlowColor, 2.3f, 0.15f, 0.5f);
+            SoulCyanGlow = CreateEmissiveMaterial(SoulCyanColor, SoulCyanColor, 2.4f, 0.1f, 0.65f);
+            AbyssVioletGlow = CreateEmissiveMaterial(AbyssVioletColor, AbyssVioletColor, 2.2f, 0.15f, 0.55f);
+            HolyGoldGlow = CreateEmissiveMaterial(HolyGoldColor, HolyGoldColor, 2.5f, 0.2f, 0.65f);
+            BrimstoneOrangeGlow = CreateEmissiveMaterial(BrimstoneOrangeColor, BrimstoneOrangeColor, 2.4f, 0.1f, 0.45f);
+            GhoulEyeGlow = CreateEmissiveMaterial(new Color(0.95f, 0.78f, 0.25f, 1f), new Color(1.0f, 0.75f, 0.20f, 1f), 2.0f, 0f, 0.4f);
+            HealGreenGlow = CreateEmissiveMaterial(HealGreenColor, HealGreenColor, 2.1f, 0.1f, 0.5f);
+
+            // Enemy Specific Materials
+            BoneIvory = CreateOpaqueMaterial(BoneIvoryColor, 0.05f, 0.32f);
+            GhoulFlesh = CreateOpaqueMaterial(new Color(0.32f, 0.39f, 0.33f, 1f), 0.05f, 0.26f);
+            AcolyteRobe = CreateEmissiveMaterial(
+                new Color(0.36f, 0.05f, 0.11f, 1f),
+                new Color(0.28f, 0.02f, 0.06f, 1f),
+                0.4f,
+                0.05f,
+                0.22f);
+
+            WraithMist = CreateEmissiveMaterial(
+                new Color(0.18f, 0.14f, 0.34f, 1f),
+                new Color(0.26f, 0.48f, 0.76f, 1f),
+                0.95f,
+                0.05f,
+                0.35f);
+
+            BossArmor = CreateEmissiveMaterial(
+                new Color(0.11f, 0.09f, 0.13f, 1f),
+                new Color(0.30f, 0.03f, 0.06f, 1f),
+                0.32f,
+                0.78f,
+                0.60f);
+
+            BossMantle = CreateEmissiveMaterial(
+                new Color(0.32f, 0.04f, 0.08f, 1f),
+                new Color(0.55f, 0.05f, 0.10f, 1f),
+                0.55f,
+                0.1f,
+                0.28f);
+
+            StainedGlassCrimson = CreateEmissiveMaterial(
+                new Color(0.55f, 0.08f, 0.18f, 1f),
+                new Color(0.75f, 0.12f, 0.24f, 1f),
+                1.1f,
+                0.15f,
+                0.8f);
+
+            // Hit Flash & Contact Shadow
+            HitFlashWhite = CreateEmissiveMaterial(Color.white, Color.white, 2.0f, 0f, 0.15f);
+
+            ShadowDecal = CreateTransparentTexturedMaterial(
+                new Color(0.015f, 0.01f, 0.025f, 0.68f),
+                radialGlow,
+                false);
+            ShadowDecal.renderQueue = 2990;
+
+            // Particle Materials (neutral white tint so ParticleSystem startColor drives exact hue)
+            ParticleAdditive = CreateParticleMaterial(radialGlow, true);
+            ParticleAlphaBlended = CreateParticleMaterial(radialGlow, false);
+
+            // Cached Shared Projectile / Aura / Pool Transparent Materials (zero runtime allocation)
+            ScytheAuraMat = CreateTransparentTexturedMaterial(
+                new Color(1f, 0.16f, 0.28f, 0.55f),
+                radialGlow,
+                true);
+            ScytheAuraMat.renderQueue = 3003;
+
+            SoulLanternHaloMat = CreateTransparentTexturedMaterial(
+                new Color(0.25f, 0.95f, 1f, 0.55f),
+                radialGlow,
+                true);
+            SoulLanternHaloMat.renderQueue = 3003;
+
+            FlamePoolRingMat = CreateTransparentTexturedMaterial(
+                new Color(1.0f, 0.42f, 0.10f, 0.90f),
+                GetRuneRingTexture(),
+                true);
+            FlamePoolRingMat.renderQueue = 3002;
+
+            FlamePoolCoreMat = CreateTransparentTexturedMaterial(
+                new Color(0.95f, 0.22f, 0.06f, 0.72f),
+                radialGlow,
+                true);
+            FlamePoolCoreMat.renderQueue = 3001;
+
+            BossAuraRingMat = CreateTransparentTexturedMaterial(
+                new Color(0.95f, 0.12f, 0.22f, 0.78f),
+                GetRuneRingTexture(),
+                true);
+            BossAuraRingMat.renderQueue = 2998;
+
+            _initialized = true;
+        }
+
+        public static Shader FindShaderSafe(params string[] candidateNames)
+        {
+            if (candidateNames != null)
+            {
+                for (int i = 0; i < candidateNames.Length; i++)
+                {
+                    if (string.IsNullOrEmpty(candidateNames[i]))
+                    {
+                        continue;
+                    }
+
+                    Shader candidate = Shader.Find(candidateNames[i]);
+                    if (candidate != null)
+                    {
+                        return candidate;
+                    }
+                }
+            }
+
+            Shader fallback = Shader.Find("Standard");
+            if (fallback != null) return fallback;
+
+            fallback = Shader.Find("Unlit/Color");
+            if (fallback != null) return fallback;
+
+            return Shader.Find("Sprites/Default");
+        }
+
+        public static Material CreateOpaqueMaterial(Color baseColor, float metallic = 0f, float smoothness = 0.25f, Texture2D mainTex = null)
+        {
+            Shader shader = FindShaderSafe("Standard", "Unlit/Color", "Sprites/Default");
+            Material mat = new Material(shader);
+            mat.color = baseColor;
+
+            if (mat.HasProperty("_Color"))
+            {
+                mat.SetColor("_Color", baseColor);
+            }
+            if (mat.HasProperty("_Metallic"))
+            {
+                mat.SetFloat("_Metallic", Mathf.Clamp01(metallic));
+            }
+            if (mat.HasProperty("_Glossiness"))
+            {
+                mat.SetFloat("_Glossiness", Mathf.Clamp01(smoothness));
+            }
+            if (mainTex != null && mat.HasProperty("_MainTex"))
+            {
+                mat.SetTexture("_MainTex", mainTex);
+            }
+
+            return mat;
+        }
+
+        public static Material CreateEmissiveMaterial(Color baseColor, Color emissionColor, float emissionIntensity = 2.0f, float metallic = 0.1f, float smoothness = 0.4f)
+        {
+            Material mat = CreateOpaqueMaterial(baseColor, metallic, smoothness, null);
+            if (mat.HasProperty("_EmissionColor"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                mat.SetColor("_EmissionColor", emissionColor * emissionIntensity);
+            }
+
+            return mat;
+        }
+
+        public static Material CreateTransparentMaterial(Color color, bool additive = false)
+        {
+            return CreateTransparentTexturedMaterial(color, GetRadialGlowTexture(), additive);
+        }
+
+        public static Material CreateTransparentTexturedMaterial(Color color, Texture2D mainTex, bool additive = false)
+        {
+            Shader shader = additive
+                ? FindShaderSafe("Legacy Shaders/Particles/Additive", "Particles/Standard Unlit", "Sprites/Default")
+                : FindShaderSafe("Legacy Shaders/Particles/Alpha Blended", "Particles/Standard Unlit", "Sprites/Default");
+
+            Material mat = new Material(shader);
+            ConfigureTransparentShaderMode(mat, shader, additive);
+            SetTransparentMaterialColor(mat, color, additive);
+
+            if (mainTex != null && mat.HasProperty("_MainTex"))
+            {
+                mat.SetTexture("_MainTex", mainTex);
+            }
+
+            mat.renderQueue = 3000;
+            return mat;
+        }
+
+        public static Material CreateTransparentSolidMaterial(Color color, bool additive = false)
+        {
+            return CreateTransparentTexturedMaterial(color, null, additive);
+        }
+
+        public static void SetTransparentMaterialColor(Material mat, Color color, bool additive = false)
+        {
+            if (mat == null) return;
+
+            if (mat.HasProperty("_TintColor"))
+            {
+                // Legacy Particle shaders multiply output by 2.0 * _TintColor
+                float mult = additive ? 0.58f : 0.50f;
+                mat.SetColor("_TintColor", new Color(color.r * mult, color.g * mult, color.b * mult, color.a * 0.5f));
+            }
+            else if (mat.HasProperty("_Color"))
+            {
+                mat.SetColor("_Color", color);
+            }
+        }
+
+        private static Material CreateParticleMaterial(Texture2D mainTex, bool additive)
+        {
+            Shader shader = additive
+                ? FindShaderSafe("Legacy Shaders/Particles/Additive", "Particles/Standard Unlit", "Sprites/Default")
+                : FindShaderSafe("Legacy Shaders/Particles/Alpha Blended", "Particles/Standard Unlit", "Sprites/Default");
+
+            Material mat = new Material(shader);
+            ConfigureTransparentShaderMode(mat, shader, additive);
+
+            if (mat.HasProperty("_TintColor"))
+            {
+                // 0.5 * 2.0 == 1.0 neutral pass-through for ParticleSystem vertex colors
+                mat.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f));
+            }
+            else if (mat.HasProperty("_Color"))
+            {
+                mat.SetColor("_Color", Color.white);
+            }
+
+            if (mainTex != null && mat.HasProperty("_MainTex"))
+            {
+                mat.SetTexture("_MainTex", mainTex);
+            }
+
+            mat.renderQueue = 3010;
+            return mat;
+        }
+
+        private static void ConfigureTransparentShaderMode(Material mat, Shader shader, bool additive)
+        {
+            if (mat == null || shader == null) return;
+
+            if (shader.name == "Particles/Standard Unlit")
+            {
+                mat.SetFloat("_Mode", additive ? 4f : 2f);
+                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetInt("_DstBlend", (int)(additive ? UnityEngine.Rendering.BlendMode.One : UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
+                mat.SetInt("_ZWrite", 0);
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.EnableKeyword("_ALPHABLEND_ON");
+                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            }
+        }
+
+        public static Texture2D GetCobblestoneTexture()
+        {
+            if (_cobblestoneTex != null) return _cobblestoneTex;
+
+            const int size = 256;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            tex.name = "Procedural_GothicCobblestone";
+            tex.wrapMode = TextureWrapMode.Repeat;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.anisoLevel = 4;
+
+            Color[] pixels = new Color[size * size];
+
+            const int rows = 4;
+            const int cols = 4;
+            int rowH = size / rows;
+            int colW = size / cols;
+
+            for (int y = 0; y < size; y++)
+            {
+                int row = y / rowH;
+                int localY = y % rowH;
+                int xOffset = (row % 2 == 1) ? (colW / 2) : 0;
+
+                for (int x = 0; x < size; x++)
+                {
+                    int shiftedX = (x + xOffset) % size;
+                    int col = shiftedX / colW;
+                    int localX = shiftedX % colW;
+
+                    // Deterministic per-flagstone shade
+                    float tileHash = Hash2D(col + row * 17, row * 31 + 7);
+                    float tileTone = 0.21f + tileHash * 0.11f;
+
+                    // Subtle weathered stone grain
+                    float grain1 = Mathf.PerlinNoise(x * 0.09f + 11.3f, y * 0.09f + 4.7f);
+                    float grain2 = Mathf.PerlinNoise(x * 0.24f + 27.1f, y * 0.24f + 19.4f);
+                    float grain = (grain1 * 0.65f + grain2 * 0.35f) - 0.5f;
+
+                    // Irregular grout border width
+                    float edgeWobble = (Mathf.PerlinNoise(x * 0.12f, y * 0.12f) - 0.5f) * 2.2f;
+                    int distEdgeX = Mathf.Min(localX, colW - 1 - localX);
+                    int distEdgeY = Mathf.Min(localY, rowH - 1 - localY);
+                    float distEdge = Mathf.Min(distEdgeX, distEdgeY) + edgeWobble;
+
+                    float shade = tileTone + grain * 0.075f;
+
+                    // Subtle chisel bevel near flagstone edge
+                    if (distEdge > 2.2f && distEdge < 5.5f)
+                    {
+                        if (localY < 6 || localX < 6)
+                        {
+                            shade += 0.045f;
+                        }
+                        else
+                        {
+                            shade -= 0.03f;
+                        }
+                    }
+
+                    // Hairline gothic stone cracks on select tiles
+                    if (tileHash > 0.58f)
+                    {
+                        float crackDist = Mathf.Abs((localX - localY * 0.85f) + (grain1 - 0.5f) * 14f - 10f);
+                        if (crackDist < 1.1f && distEdge > 4f)
+                        {
+                            shade *= 0.45f;
+                        }
+                    }
+
+                    // Deep recessed mortar seam
+                    float groutFactor = Mathf.Clamp01((distEdge - 1.2f) / 1.8f);
+                    float finalVal = Mathf.Lerp(0.065f, shade, groutFactor);
+
+                    // Faint cool obsidian-slate tint with subtle moss/violet undertones
+                    float moss = Mathf.Clamp01((grain1 - 0.62f) * 2.0f) * 0.03f;
+                    Color c = new Color(
+                        Mathf.Clamp01(finalVal * 0.96f),
+                        Mathf.Clamp01(finalVal * 0.93f + moss),
+                        Mathf.Clamp01(finalVal * 1.10f),
+                        1f);
+
+                    pixels[y * size + x] = c;
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            _cobblestoneTex = tex;
+            return _cobblestoneTex;
+        }
+
+        public static Texture2D GetSanctumFloorDecalTexture()
+        {
+            if (_sanctumDecalTex != null) return _sanctumDecalTex;
+
+            const int size = 256;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            tex.name = "Procedural_SanctumRuneDecal";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+
+            Color[] pixels = new Color[size * size];
+            float half = size * 0.5f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f - half) / half;
+                    float dy = (y + 0.5f - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float angle = Mathf.Atan2(dy, dx); // -PI..PI
+
+                    float intensity = 0f;
+
+                    // Outer twin concentric sanctum rings
+                    intensity = Mathf.Max(intensity, RingBand(r, 0.91f, 0.026f));
+                    intensity = Mathf.Max(intensity, RingBand(r, 0.77f, 0.022f));
+                    intensity = Mathf.Max(intensity, RingBand(r, 0.44f, 0.020f));
+                    intensity = Mathf.Max(intensity, RingBand(r, 0.16f, 0.018f));
+
+                    // Rune glyph ticks between the two outer rings (24 rhythmic gothic bars)
+                    if (r > 0.78f && r < 0.90f)
+                    {
+                        float sector = (angle + Mathf.PI) / (2f * Mathf.PI) * 24f;
+                        float frac = sector - Mathf.Floor(sector);
+                        int idx = Mathf.FloorToInt(sector);
+                        float glyphWidth = (idx % 2 == 0) ? 0.24f : 0.14f;
+                        if (Mathf.Abs(frac - 0.5f) < glyphWidth)
+                        {
+                            float radialFade = Mathf.Sin(Mathf.Clamp01((r - 0.78f) / 0.12f) * Mathf.PI);
+                            intensity = Mathf.Max(intensity, 0.85f * radialFade);
+                        }
+                    }
+
+                    // 8-pointed gothic star spokes inside middle band
+                    if (r > 0.17f && r < 0.76f)
+                    {
+                        float starWave = Mathf.Abs(Mathf.Sin(angle * 4f));
+                        float spokeThickness = 0.032f / Mathf.Max(r, 0.18f);
+                        if (starWave < spokeThickness)
+                        {
+                            float t = 1f - (starWave / spokeThickness);
+                            intensity = Mathf.Max(intensity, t * 0.78f);
+                        }
+
+                        // Inscribed gothic diamond / octagram lines
+                        float cos4 = Mathf.Cos(angle * 4f);
+                        float targetR = 0.52f + 0.16f * cos4;
+                        float polyGlow = RingBand(r, targetR, 0.018f);
+                        intensity = Mathf.Max(intensity, polyGlow * 0.9f);
+                    }
+
+                    // Central Blood Eclipse crescent glow
+                    float eclipseOffsetDist = Mathf.Sqrt((dx - 0.045f) * (dx - 0.045f) + dy * dy);
+                    if (r < 0.15f && eclipseOffsetDist > 0.115f)
+                    {
+                        intensity = Mathf.Max(intensity, 0.95f);
+                    }
+
+                    // Soft inner aura wash
+                    if (r < 0.94f)
+                    {
+                        float softWash = Mathf.Pow(1f - Mathf.Clamp01(r / 0.94f), 1.8f) * 0.22f;
+                        intensity = Mathf.Max(intensity, softWash);
+                    }
+
+                    // Hard fade to zero at edge to prevent quad border artifacts
+                    float edgeMask = 1f - Mathf.SmoothStep(0.94f, 0.99f, r);
+                    intensity = Mathf.Clamp01(intensity) * edgeMask;
+
+                    // Pure white RGB with alpha mask so tint controls exact blood/gold glow
+                    pixels[y * size + x] = new Color(1f, 0.92f, 0.92f, intensity);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            _sanctumDecalTex = tex;
+            return _sanctumDecalTex;
+        }
+
+        public static Texture2D GetRadialGlowTexture()
+        {
+            if (_radialGlowTex != null) return _radialGlowTex;
+
+            const int size = 64;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            tex.name = "Procedural_RadialGlow";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+
+            Color[] pixels = new Color[size * size];
+            float half = size * 0.5f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f - half) / half;
+                    float dy = (y + 0.5f - half) / half;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    float falloff = Mathf.Clamp01(1f - dist);
+                    float alpha = falloff * falloff * (3f - 2f * falloff);
+                    alpha = Mathf.Pow(alpha, 1.35f);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            _radialGlowTex = tex;
+            return _radialGlowTex;
+        }
+
+        public static Texture2D GetRuneRingTexture()
+        {
+            if (_runeRingTex != null) return _runeRingTex;
+
+            const int size = 128;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            tex.name = "Procedural_RuneRing";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+
+            Color[] pixels = new Color[size * size];
+            float half = size * 0.5f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f - half) / half;
+                    float dy = (y + 0.5f - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float angle = Mathf.Atan2(dy, dx);
+
+                    float outer = RingBand(r, 0.90f, 0.055f);
+                    float inner = RingBand(r, 0.72f, 0.03f) * 0.65f;
+                    float ticks = 0f;
+                    if (r > 0.74f && r < 0.88f)
+                    {
+                        float s = Mathf.Sin(angle * 16f);
+                        if (s > 0.55f) ticks = 0.7f;
+                    }
+                    float fill = Mathf.Clamp01(1f - r) * 0.28f;
+                    float edge = 1f - Mathf.SmoothStep(0.95f, 0.99f, r);
+                    float a = Mathf.Clamp01(Mathf.Max(Mathf.Max(outer, inner), Mathf.Max(ticks, fill))) * edge;
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            _runeRingTex = tex;
+            return _runeRingTex;
+        }
+
+        private static Texture2D GetWallStoneTexture()
+        {
+            if (_wallStoneTex != null) return _wallStoneTex;
+
+            const int size = 128;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            tex.name = "Procedural_GothicWallStone";
+            tex.wrapMode = TextureWrapMode.Repeat;
+            tex.filterMode = FilterMode.Bilinear;
+
+            Color[] pixels = new Color[size * size];
+            const int rows = 4;
+            const int cols = 2;
+            int rowH = size / rows;
+            int colW = size / cols;
+
+            for (int y = 0; y < size; y++)
+            {
+                int row = y / rowH;
+                int ly = y % rowH;
+                int offset = (row % 2 == 1) ? colW / 2 : 0;
+
+                for (int x = 0; x < size; x++)
+                {
+                    int sx = (x + offset) % size;
+                    int col = sx / colW;
+                    int lx = sx % colW;
+
+                    float h = Hash2D(col * 13 + row, row * 29 + 5);
+                    float noise = Mathf.PerlinNoise(x * 0.14f + 3f, y * 0.14f + 9f) - 0.5f;
+                    float val = 0.66f + h * 0.24f + noise * 0.14f;
+
+                    int distEdge = Mathf.Min(Mathf.Min(lx, colW - 1 - lx), Mathf.Min(ly, rowH - 1 - ly));
+                    float mortar = Mathf.Clamp01((distEdge - 0.8f) / 1.5f);
+                    float shade = Mathf.Lerp(0.28f, val, mortar);
+
+                    pixels[y * size + x] = new Color(shade, shade * 0.98f, shade * 1.04f, 1f);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            _wallStoneTex = tex;
+            return _wallStoneTex;
+        }
+
+        private static float RingBand(float r, float center, float halfWidth)
+        {
+            float d = Mathf.Abs(r - center);
+            if (d >= halfWidth) return 0f;
+            float t = 1f - (d / halfWidth);
+            return t * t;
+        }
+
+        private static float Hash2D(int x, int y)
+        {
+            int n = x * 374761393 + y * 668265263;
+            n = (n ^ (n >> 13)) * 1274126177;
+            n = n ^ (n >> 16);
+            return (n & 0x7fffffff) / (float)0x7fffffff;
+        }
+    }
+}

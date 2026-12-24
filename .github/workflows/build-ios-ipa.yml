@@ -1,0 +1,291 @@
+name: Build iOS Unsigned IPA (Ashen Sanctum)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'App version string (e.g. 0.1.0)'
+        required: false
+        default: '0.1.0'
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-unity-ios:
+    name: Export iOS Xcode Project (Unity 2022.3 LTS)
+    runs-on: ubuntu-latest
+    outputs:
+      app_version: ${{ steps.resolve_version.outputs.app_version }}
+      plist_version: ${{ steps.resolve_version.outputs.plist_version }}
+
+    steps:
+      - name: Resolve build version
+        id: resolve_version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_VERSION" ]; then
+            RAW_VERSION="$INPUT_VERSION"
+          elif [ "$REF_TYPE" = "tag" ] && [ -n "$REF_NAME" ]; then
+            RAW_VERSION="$REF_NAME"
+          else
+            RAW_VERSION="0.1.0"
+          fi
+
+          CLEAN_VERSION="${RAW_VERSION#v}"
+          CLEAN_VERSION="$(printf '%s' "$CLEAN_VERSION" | tr -cd '0-9A-Za-z._-')"
+          if [ -z "$CLEAN_VERSION" ]; then
+            CLEAN_VERSION="0.1.0"
+          fi
+
+          # CFBundleShortVersionString requires numeric dot-separated version (e.g. 0.1.0)
+          PLIST_VERSION="$(printf '%s' "$CLEAN_VERSION" | sed -E 's/^([0-9]+(\.[0-9]+){0,2}).*/\1/')"
+          if ! printf '%s' "$PLIST_VERSION" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$'; then
+            PLIST_VERSION="0.1.0"
+          fi
+
+          echo "Resolved app version: $CLEAN_VERSION (Info.plist version: $PLIST_VERSION)"
+          echo "app_version=$CLEAN_VERSION" >> "$GITHUB_OUTPUT"
+          echo "plist_version=$PLIST_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: AshenSanctum/Library
+          key: Library-AshenSanctum-iOS-${{ hashFiles('AshenSanctum/Assets/**', 'AshenSanctum/Packages/**', 'AshenSanctum/ProjectSettings/**') }}
+          restore-keys: |
+            Library-AshenSanctum-iOS-
+
+      - name: Verify Unity license secrets
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        run: |
+          set -euo pipefail
+          HAS_PERSONAL_LICENSE=false
+          HAS_PRO_LICENSE=false
+
+          if [ -n "$UNITY_LICENSE" ]; then
+            HAS_PERSONAL_LICENSE=true
+          fi
+
+          if [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ] && [ -n "$UNITY_SERIAL" ]; then
+            HAS_PRO_LICENSE=true
+          fi
+
+          if [ "$HAS_PERSONAL_LICENSE" = false ] && [ "$HAS_PRO_LICENSE" = false ]; then
+            echo "::error::Unity license secrets are missing! Please add UNITY_LICENSE (free Unity Personal .ulf file contents) OR UNITY_EMAIL + UNITY_PASSWORD + UNITY_SERIAL in Repository Settings -> Secrets and variables -> Actions. Follow the step-by-step guide in docs/IOS_IPA_GUIDE.md."
+            exit 1
+          fi
+
+          echo "Unity license configuration verified."
+
+      - name: Build Unity iOS Xcode Project
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 2022.3.40f1
+          targetPlatform: iOS
+          projectPath: AshenSanctum
+          buildName: AshenSanctum
+          buildsPath: build
+          versioning: None
+
+      - name: Verify exported Xcode project
+        id: verify_xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Ensure files generated inside Docker container are readable for lookup, artifact upload & Library cache save
+          if [ -d "build" ]; then
+            sudo chmod -R a+rX build || chmod -R a+rX build || true
+          fi
+          if [ -d "AshenSanctum/Library" ]; then
+            sudo chmod -R a+rX AshenSanctum/Library || true
+          fi
+
+          XCODEPROJ_PATH="$(find build -maxdepth 4 -type d -name 'Unity-iPhone.xcodeproj' 2>/dev/null | head -n 1 || true)"
+          if [ -z "$XCODEPROJ_PATH" ] || [ ! -d "$XCODEPROJ_PATH" ]; then
+            echo "::error::Unity-iPhone.xcodeproj was not found anywhere under build/."
+            find build -maxdepth 3 2>/dev/null || true
+            exit 1
+          fi
+
+          XCODE_DIR="$(dirname "$XCODEPROJ_PATH")"
+          echo "Xcode project exported successfully at: $XCODE_DIR"
+          ls -la "$XCODE_DIR"
+          echo "xcode_dir=$XCODE_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Upload iOS Xcode project artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcode-project
+          path: ${{ steps.verify_xcode.outputs.xcode_dir }}
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
+
+  package-unsigned-ipa:
+    name: Compile Xcode Project & Package Unsigned IPA (macOS)
+    needs: build-unity-ios
+    runs-on: macos-latest
+
+    steps:
+      - name: Download iOS Xcode project artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-xcode-project
+          path: ios-xcode
+
+      - name: Locate Unity-iPhone.xcodeproj & prepare build scripts
+        id: locate_xcode
+        shell: bash
+        env:
+          PLIST_VERSION: ${{ needs.build-unity-ios.outputs.plist_version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+
+          echo "=== Xcode Toolchain Info ==="
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+          XCODEPROJ_PATH="$(find ios-xcode -maxdepth 4 -type d -name 'Unity-iPhone.xcodeproj' | head -n 1 || true)"
+          if [ -z "$XCODEPROJ_PATH" ] || [ ! -d "$XCODEPROJ_PATH" ]; then
+            echo "::error::Could not locate Unity-iPhone.xcodeproj inside ios-xcode."
+            find ios-xcode -maxdepth 4
+            exit 1
+          fi
+
+          XCODE_DIR="$(cd "$(dirname "$XCODEPROJ_PATH")" && pwd)"
+          echo "Located Xcode project directory: $XCODE_DIR"
+
+          # Restore executable bits stripped when transferring Unity-on-Linux artifacts to macOS (Intel & Apple Silicon)
+          for helper in MapFileParser.sh process_symbols.sh usymtool usymtoolarm64; do
+            if [ -f "$XCODE_DIR/$helper" ]; then
+              chmod +x "$XCODE_DIR/$helper"
+              echo "Enabled +x on $helper"
+            fi
+          done
+          find "$XCODE_DIR" -maxdepth 3 -type f \( -name '*.sh' -o -name 'usymtool*' \) -exec chmod +x {} +
+
+          # Sync Info.plist version fields with numeric workflow version & run number
+          if [ -f "$XCODE_DIR/Info.plist" ]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $PLIST_VERSION" "$XCODE_DIR/Info.plist" \
+              || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $PLIST_VERSION" "$XCODE_DIR/Info.plist"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$XCODE_DIR/Info.plist" \
+              || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUMBER" "$XCODE_DIR/Info.plist"
+            echo "Synced Info.plist version -> $PLIST_VERSION (build $BUILD_NUMBER)"
+          fi
+
+          echo "xcode_dir=$XCODE_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Compile unsigned iOS .app with xcodebuild
+        shell: bash
+        env:
+          XCODE_DIR: ${{ steps.locate_xcode.outputs.xcode_dir }}
+          PLIST_VERSION: ${{ needs.build-unity-ios.outputs.plist_version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          cd "$XCODE_DIR"
+
+          xcodebuild \
+            -project "Unity-iPhone.xcodeproj" \
+            -scheme "Unity-iPhone" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$PWD/DerivedData" \
+            MARKETING_VERSION="$PLIST_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ENABLE_BITCODE=NO \
+            build
+
+      - name: Package Payload into unsigned .ipa
+        shell: bash
+        env:
+          XCODE_DIR: ${{ steps.locate_xcode.outputs.xcode_dir }}
+          APP_VERSION: ${{ needs.build-unity-ios.outputs.app_version }}
+        run: |
+          set -euo pipefail
+
+          PRODUCTS_DIR="$XCODE_DIR/DerivedData/Build/Products/Release-iphoneos"
+          if [ ! -d "$PRODUCTS_DIR" ]; then
+            echo "::error::Build products directory not found: $PRODUCTS_DIR"
+            exit 1
+          fi
+
+          APP_PATH="$(find "$PRODUCTS_DIR" -maxdepth 1 -type d -name '*.app' | head -n 1 || true)"
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ] || [ ! -f "$APP_PATH/Info.plist" ]; then
+            echo "::error::No valid compiled .app bundle found in $PRODUCTS_DIR"
+            ls -la "$PRODUCTS_DIR"
+            exit 1
+          fi
+
+          echo "Found compiled .app bundle: $APP_PATH"
+
+          STAGING_DIR="$GITHUB_WORKSPACE/ipa-staging"
+          DIST_DIR="$GITHUB_WORKSPACE/dist"
+          IPA_NAME="AshenSanctum-v${APP_VERSION}-unsigned.ipa"
+          IPA_PATH="$DIST_DIR/$IPA_NAME"
+
+          rm -rf "$STAGING_DIR" "$DIST_DIR"
+          mkdir -p "$STAGING_DIR/Payload" "$DIST_DIR"
+
+          APP_BASENAME="$(basename "$APP_PATH")"
+          ditto "$APP_PATH" "$STAGING_DIR/Payload/$APP_BASENAME"
+
+          (
+            cd "$STAGING_DIR"
+            zip -qry "$IPA_PATH" Payload
+          )
+
+          if [ ! -s "$IPA_PATH" ]; then
+            echo "::error::Generated IPA file is missing or empty: $IPA_PATH"
+            exit 1
+          fi
+
+          unzip -tq "$IPA_PATH"
+          echo "=== Unsigned IPA Packaged Successfully ==="
+          ls -lh "$IPA_PATH"
+
+      - name: Upload Unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AshenSanctum-iOS-IPA
+          path: dist/AshenSanctum-v*-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error

@@ -1,0 +1,51 @@
+name: Generate Unity Manual Activation File (.alf)
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  request-manual-activation-file:
+    name: Generate Unity Manual Activation File (.alf)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate Unity activation file (.alf) via unityci/editor
+        id: getManualLicenseFile
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          OUT_DIR="$PWD/alf-output"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+
+          # Run unityci/editor directly (game-ci/unity-request-activation-file@v2 is deprecated and intentionally fails)
+          docker run --rm \
+            -v "$OUT_DIR:/work" \
+            -w /work \
+            unityci/editor:ubuntu-2022.3.40f1-base-3 \
+            bash -c 'if command -v xvfb-run >/dev/null 2>&1; then xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" unity-editor -batchmode -nographics -quit -createManualActivationFile -logFile /dev/stdout || true; else unity-editor -batchmode -nographics -quit -createManualActivationFile -logFile /dev/stdout || true; fi'
+
+          sudo chmod -R a+rX "$OUT_DIR" || chmod -R a+rX "$OUT_DIR" || true
+
+          ALF_PATH="$(find "$OUT_DIR" -maxdepth 2 -type f -name '*.alf' | head -n 1 || true)"
+          if [ -z "$ALF_PATH" ] || [ ! -s "$ALF_PATH" ]; then
+            echo "::error::Failed to generate Unity_v2022.3.40f1.alf activation file."
+            ls -la "$OUT_DIR" || true
+            exit 1
+          fi
+
+          echo "Generated Unity activation file: $ALF_PATH"
+          ls -lh "$ALF_PATH"
+          echo "filePath=$ALF_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Unity activation file (.alf)
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-activation-alf
+          path: ${{ steps.getManualLicenseFile.outputs.filePath }}
+          retention-days: 7
+          if-no-files-found: error
