@@ -520,7 +520,7 @@ namespace AshenSanctum
             text.fontStyle = style;
             text.supportRichText = true;
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
-            text.verticalOverflow = VerticalOverflow.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
             text.raycastTarget = false;
 
             Shadow shadow = textObj.AddComponent<Shadow>();
