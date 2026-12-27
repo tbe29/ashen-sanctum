@@ -28,11 +28,21 @@ namespace AshenSanctum
         private Color _hitColor;
         private bool _useCustomHitColor;
 
+        // Abyssal Bolts Lv 5 (Void Barrage) split-on-hit fields
+        private bool _splitOnHit;
+        private bool _hasSplit;
+        private float _splitDamage;
+        private int _splitCount;
+        private Color _splitColor;
+
         // Scythe Boomerang fields
         private float _maxDistance;
         private float _traveledDistance;
         private bool _returnToPlayer;
         private bool _isReturning;
+        private bool _isEvolvedVortex;
+        private float _vortexWaveTimer;
+        private float _vortexHitVfxCooldown;
         private Transform _playerTransform;
 
         // Flame Vial fields
@@ -42,6 +52,7 @@ namespace AshenSanctum
         private float _poolDamagePerTick;
         private float _poolRadius;
         private float _poolDuration;
+        private bool _isEvolvedCaldera;
 
         // Tracking
         private readonly HashSet<EnemyController> _hitEnemies = new HashSet<EnemyController>();
@@ -136,6 +147,23 @@ namespace AshenSanctum
             return trail;
         }
 
+        public void EnableSplitOnHit(float splitDamage, int splitCount, Color splitColor)
+        {
+            _splitOnHit = true;
+            _hasSplit = false;
+            _splitDamage = Mathf.Max(1f, splitDamage);
+            _splitCount = Mathf.Clamp(splitCount, 1, 4);
+            _splitColor = splitColor.a > 0.01f ? splitColor : MaterialPalette.AbyssVioletColor;
+        }
+
+        public void IgnoreEnemy(EnemyController enemy)
+        {
+            if (enemy != null)
+            {
+                _hitEnemies.Add(enemy);
+            }
+        }
+
         public void InitStraight(
             Vector3 dir,
             float speed,
@@ -158,6 +186,11 @@ namespace AshenSanctum
             _pierceRemaining = Mathf.Max(1, pierce);
             _isEnemyProjectile = isEnemyProjectile;
             _homingStrength = homingStrength;
+
+            _splitOnHit = false;
+            _hasSplit = false;
+            _splitDamage = 0f;
+            _splitCount = 0;
 
             _useCustomHitColor = hitColor.a > 0.01f;
             _hitColor = hitColor;
@@ -211,7 +244,8 @@ namespace AshenSanctum
             float radius,
             float maxDistance,
             bool returnToPlayer,
-            Transform playerTransform)
+            Transform playerTransform,
+            bool isEvolvedVortex = false)
         {
             _mode = ProjectileMode.ScytheBoomerang;
             dir.y = 0f;
@@ -223,12 +257,18 @@ namespace AshenSanctum
             _traveledDistance = 0f;
             _returnToPlayer = returnToPlayer;
             _isReturning = false;
+            _isEvolvedVortex = isEvolvedVortex;
+            _vortexWaveTimer = 0.14f;
+            _vortexHitVfxCooldown = 0f;
             _playerTransform = playerTransform;
             _isEnemyProjectile = false;
             _elapsed = 0f;
-            _lifetime = 3.6f;
+            _lifetime = isEvolvedVortex ? 4.2f : 3.6f;
 
-            _useCustomHitColor = false;
+            _splitOnHit = false;
+            _hasSplit = false;
+            _useCustomHitColor = isEvolvedVortex;
+            _hitColor = MaterialPalette.BloodGlowColor;
             _hitEnemies.Clear();
 
             transform.rotation = Quaternion.LookRotation(_direction, Vector3.up);
@@ -239,12 +279,12 @@ namespace AshenSanctum
                 _trailRenderer = AttachGothicTrailAndLight(
                     transform,
                     MaterialPalette.BloodGlowColor,
-                    MaterialPalette.CrimsonCloakColor,
-                    0.23f,
-                    0.38f,
+                    isEvolvedVortex ? MaterialPalette.HolyGoldColor : MaterialPalette.CrimsonCloakColor,
+                    isEvolvedVortex ? 0.30f : 0.23f,
+                    isEvolvedVortex ? 0.56f : 0.38f,
                     new Vector3(0.14f, 0f, 0f),
-                    4.2f,
-                    1.9f
+                    isEvolvedVortex ? 5.6f : 4.2f,
+                    isEvolvedVortex ? 2.4f : 1.9f
                 );
             }
             else if (_trailRenderer != null)
@@ -259,7 +299,8 @@ namespace AshenSanctum
             float flightDuration,
             float poolDamagePerTick,
             float poolRadius,
-            float poolDuration)
+            float poolDuration,
+            bool isEvolvedCaldera = false)
         {
             _mode = ProjectileMode.FlameVial;
             _startPos = startPos;
@@ -268,7 +309,10 @@ namespace AshenSanctum
             _poolDamagePerTick = poolDamagePerTick;
             _poolRadius = poolRadius;
             _poolDuration = poolDuration;
+            _isEvolvedCaldera = isEvolvedCaldera;
             _isEnemyProjectile = false;
+            _splitOnHit = false;
+            _hasSplit = false;
             _elapsed = 0f;
             _lifetime = _flightDuration + 0.25f;
 
@@ -279,13 +323,13 @@ namespace AshenSanctum
                 _fxAttached = true;
                 _trailRenderer = AttachGothicTrailAndLight(
                     transform,
-                    MaterialPalette.BrimstoneOrangeColor,
+                    isEvolvedCaldera ? MaterialPalette.HolyGoldColor : MaterialPalette.BrimstoneOrangeColor,
                     MaterialPalette.BloodGlowColor,
-                    0.24f,
-                    0.38f,
+                    isEvolvedCaldera ? 0.30f : 0.24f,
+                    isEvolvedCaldera ? 0.50f : 0.38f,
                     Vector3.zero,
-                    4.2f,
-                    1.9f
+                    isEvolvedCaldera ? 5.2f : 4.2f,
+                    isEvolvedCaldera ? 2.4f : 1.9f
                 );
             }
             else if (_trailRenderer != null)
@@ -468,7 +512,7 @@ namespace AshenSanctum
                     VfxType.AbyssalImpact,
                     impactPos,
                     Quaternion.LookRotation(_direction, Vector3.up),
-                    1.0f
+                    _splitOnHit ? 1.15f : 1.0f
                 );
 
                 if (_useCustomHitColor)
@@ -478,6 +522,23 @@ namespace AshenSanctum
                 else
                 {
                     enemy.TakeDamage(_damage, _direction, 3.6f, true);
+                }
+                NotifyPlayerDamageDealt(_damage);
+
+                if (_splitOnHit && !_hasSplit)
+                {
+                    _hasSplit = true;
+                    if (WeaponSystem.Instance != null)
+                    {
+                        WeaponSystem.Instance.SpawnSplitVoidShards(
+                            impactPos,
+                            _direction,
+                            _splitDamage,
+                            _splitCount,
+                            _splitColor,
+                            enemy
+                        );
+                    }
                 }
 
                 _pierceRemaining--;
@@ -498,7 +559,28 @@ namespace AshenSanctum
                 return;
             }
 
-            transform.Rotate(0f, 840f * dt, 0f, Space.World);
+            float spinRate = _isEvolvedVortex ? 1180f : 840f;
+            transform.Rotate(0f, spinRate * dt, 0f, Space.World);
+
+            if (_isEvolvedVortex)
+            {
+                if (_vortexHitVfxCooldown > 0f)
+                {
+                    _vortexHitVfxCooldown -= dt;
+                }
+
+                _vortexWaveTimer -= dt;
+                if (_vortexWaveTimer <= 0f)
+                {
+                    _vortexWaveTimer = 0.24f;
+                    GameEvents.RaiseSpawnVfx(
+                        VfxType.BloodSlash,
+                        transform.position,
+                        Quaternion.LookRotation(_direction, Vector3.up),
+                        0.95f
+                    );
+                }
+            }
 
             if (!_isReturning)
             {
@@ -511,7 +593,7 @@ namespace AshenSanctum
                 transform.position = pos;
                 _traveledDistance += step;
 
-                CheckEnemyHitsScythe(_direction, 5.2f);
+                CheckEnemyHitsScythe(_direction, _isEvolvedVortex ? 6.2f : 5.2f);
 
                 if (_traveledDistance >= _maxDistance)
                 {
@@ -519,6 +601,16 @@ namespace AshenSanctum
                     {
                         _isReturning = true;
                         _hitEnemies.Clear();
+
+                        if (_isEvolvedVortex)
+                        {
+                            GameEvents.RaiseSpawnVfx(
+                                VfxType.BloodSlash,
+                                transform.position,
+                                Quaternion.LookRotation(-_direction, Vector3.up),
+                                1.30f
+                            );
+                        }
                     }
                     else
                     {
@@ -550,7 +642,7 @@ namespace AshenSanctum
                 float returnStep = _speed * 1.25f * dt;
                 transform.position += returnDir * Mathf.Min(returnStep, dist);
 
-                CheckEnemyHitsScythe(returnDir, 3.4f);
+                CheckEnemyHitsScythe(returnDir, _isEvolvedVortex ? 4.2f : 3.4f);
             }
         }
 
@@ -573,7 +665,27 @@ namespace AshenSanctum
                 }
 
                 _hitEnemies.Add(enemy);
-                enemy.TakeDamage(_damage, knockDir, knockForce, true);
+
+                if (_isEvolvedVortex)
+                {
+                    enemy.TakeDamageWithColor(_damage, knockDir, knockForce, true, MaterialPalette.BloodGlowColor);
+                    if (_vortexHitVfxCooldown <= 0f)
+                    {
+                        _vortexHitVfxCooldown = 0.14f;
+                        GameEvents.RaiseSpawnVfx(
+                            VfxType.BloodSlash,
+                            enemy.transform.position + Vector3.up * 0.9f,
+                            Quaternion.LookRotation(knockDir.sqrMagnitude > 0.001f ? knockDir : Vector3.forward, Vector3.up),
+                            1.10f
+                        );
+                    }
+                }
+                else
+                {
+                    enemy.TakeDamage(_damage, knockDir, knockForce, true);
+                }
+
+                NotifyPlayerDamageDealt(_damage);
             }
         }
 
@@ -581,7 +693,7 @@ namespace AshenSanctum
         {
             float t = Mathf.Clamp01(_elapsed / _flightDuration);
             Vector3 pos = Vector3.Lerp(_startPos, _targetPos, t);
-            float arcHeight = 3.6f * 4f * t * (1f - t);
+            float arcHeight = (_isEvolvedCaldera ? 4.2f : 3.6f) * 4f * t * (1f - t);
             pos.y += arcHeight;
 
             transform.position = pos;
@@ -603,21 +715,32 @@ namespace AshenSanctum
                         _poolRadius,
                         _poolDamagePerTick,
                         0.40f,
-                        _poolDuration
+                        _poolDuration,
+                        _isEvolvedCaldera
                     );
                 }
 
-                float explosionScale = Mathf.Clamp(_poolRadius / 2.4f, 0.95f, 1.45f);
+                float explosionScale = _isEvolvedCaldera
+                    ? Mathf.Clamp(_poolRadius / 2.2f, 1.2f, 1.85f)
+                    : Mathf.Clamp(_poolRadius / 2.4f, 0.95f, 1.45f);
                 GameEvents.RaiseSpawnVfx(
                     VfxType.FlameExplosion,
                     landPos + Vector3.up * 0.15f,
                     Quaternion.identity,
                     explosionScale
                 );
-                GameEvents.RaiseCameraShake(0.16f, 0.14f);
-                GameEvents.RaisePlaySfx(SfxType.FirePool, 0.9f);
+                GameEvents.RaiseCameraShake(_isEvolvedCaldera ? 0.24f : 0.16f, _isEvolvedCaldera ? 0.18f : 0.14f);
+                GameEvents.RaisePlaySfx(SfxType.FirePool, _isEvolvedCaldera ? 1.05f : 0.9f);
                 gameObject.SetActive(false);
                 Destroy(gameObject);
+            }
+        }
+
+        private static void NotifyPlayerDamageDealt(float damage)
+        {
+            if (damage > 0f && PlayerController.Instance != null && PlayerController.Instance.Stats != null)
+            {
+                PlayerController.Instance.Stats.NotifyDamageDealt(damage);
             }
         }
     }

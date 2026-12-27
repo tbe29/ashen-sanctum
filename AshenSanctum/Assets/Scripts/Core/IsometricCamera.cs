@@ -6,14 +6,14 @@ namespace AshenSanctum
     {
         public static IsometricCamera Instance { get; private set; }
 
-        public Vector3 Offset = new Vector3(0f, 21f, -16f);
+        public Vector3 Offset = new Vector3(0f, 23f, -17.5f);
         public float FollowSmoothSpeed = 8f;
-        public float FieldOfView = 38f;
+        public float FieldOfView = 41f;
+        public float ClampLimitX = 43f;
+        public float ClampLimitZ = 43f;
 
-        private const float ClampLimitX = 17f;
-        private const float ClampLimitZ = 17f;
-        private const float TitleOrbitRadius = 20f;
-        private const float TitleOrbitHeight = 17f;
+        private const float TitleOrbitRadius = 24f;
+        private const float TitleOrbitHeight = 19.5f;
         private const float TitleOrbitDegreesPerSec = 9f;
         private const float MaxDutchRollDegrees = 1.8f;
         private const float StrongShakeRollThreshold = 0.35f;
@@ -78,9 +78,9 @@ namespace AshenSanctum
 
             _camera.fieldOfView = FieldOfView;
             _camera.clearFlags = CameraClearFlags.SolidColor;
-            _camera.backgroundColor = new Color(0.043f, 0.035f, 0.063f, 1f); // #0B0910
+            _camera.backgroundColor = new Color(0.110f, 0.106f, 0.188f, 1f); // #1C1B30 Moonlit Cathedral
             _camera.nearClipPlane = 0.5f;
-            _camera.farClipPlane = 120f;
+            _camera.farClipPlane = 180f;
             _camera.allowHDR = true;
             _camera.allowMSAA = true;
         }
@@ -166,6 +166,7 @@ namespace AshenSanctum
         private void LateUpdate()
         {
             UpdateFovSpring();
+            SyncBackgroundWithFog();
 
             GameState state = GameManager.Instance != null
                 ? GameManager.Instance.CurrentState
@@ -247,7 +248,24 @@ namespace AshenSanctum
                 _fovVelocity = 0f;
             }
 
-            _camera.fieldOfView = Mathf.Clamp(FieldOfView + _fovOffset, 28f, 52f);
+            _camera.fieldOfView = Mathf.Clamp(FieldOfView + _fovOffset, 28f, 54f);
+        }
+
+        private void SyncBackgroundWithFog()
+        {
+            if (_camera == null || !RenderSettings.fog)
+            {
+                return;
+            }
+
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            if (dt <= 0f)
+            {
+                return;
+            }
+
+            float t = 1f - Mathf.Exp(-7.5f * dt);
+            _camera.backgroundColor = Color.Lerp(_camera.backgroundColor, RenderSettings.fogColor, t);
         }
 
         private void UpdateTitleOrbit()

@@ -10,7 +10,21 @@ namespace AshenSanctum
         LevelUp,
         Paused,
         GameOver,
-        Victory
+        Victory,
+        ShrineChoice,
+        ChestReward,
+        StageClear
+    }
+
+    public enum SinHeroType
+    {
+        Wrath,      // Ira - Blood Scythe
+        Greed,      // Avaritia - Abyssal Bolts
+        Gluttony,   // Gula - Cursed Flame
+        Lust,       // Luxuria - Blood Chains
+        Sloth,      // Acedia - Frost Mire
+        Envy,       // Invidia - Soul Orbs
+        Pride       // Superbia - Cathedral Lightning
     }
 
     public enum WeaponType
@@ -19,7 +33,9 @@ namespace AshenSanctum
         SoulOrbs,
         AbyssalBolts,
         CathedralLightning,
-        CursedFlame
+        CursedFlame,
+        BloodChains,
+        FrostMire
     }
 
     public enum RelicType
@@ -31,6 +47,32 @@ namespace AshenSanctum
         SoulMagnet
     }
 
+    public enum RareCoreType
+    {
+        ExecutionersHeart,
+        VampiricFang,
+        GildedCrown,
+        TempestCatalyst,
+        TitanAegis,
+        PhantomSpark,
+        TwinEchoPrism
+    }
+
+    public enum ShrineType
+    {
+        Charge,
+        Succ,
+        Challenge,
+        Greed
+    }
+
+    public enum StageTheme
+    {
+        MoonlitCathedral,
+        GoldenAshCrypt,
+        CrimsonEclipsePalace
+    }
+
     public enum EnemyType
     {
         SkeletonThrall,
@@ -38,7 +80,9 @@ namespace AshenSanctum
         BloodAcolyte,
         IronGargoyle,
         WraithStalker,
-        BossMalakor
+        BossMalakor,
+        BossVaelor,
+        BossEclipse
     }
 
     public enum SfxType
@@ -60,7 +104,11 @@ namespace AshenSanctum
         CritHit,
         WaveThunder,
         KillStreak,
-        BossSlam
+        BossSlam,
+        ChestOpen,
+        ShrineCharge,
+        PortalOpen,
+        WeaponEvolve
     }
 
     public enum VfxType
@@ -79,7 +127,13 @@ namespace AshenSanctum
         DashShockwave,
         SoulDetonation,
         AbyssalImpact,
-        FlameExplosion
+        FlameExplosion,
+        ChainWhip,
+        FrostNova,
+        ChestBurst,
+        ShrineActivate,
+        PortalVortex,
+        WeaponEvolve
     }
 
     public enum ProceduralAnimStyle
@@ -98,7 +152,9 @@ namespace AshenSanctum
     {
         Weapon,
         Relic,
-        EmergencyHeal
+        EmergencyHeal,
+        RareCore,
+        ShrineBuff
     }
 
     [Serializable]
@@ -111,6 +167,11 @@ namespace AshenSanctum
         public bool BossDefeated;
         public int WeaponsUnlocked;
         public int RelicsUnlocked;
+        public int StageReached;
+        public int SilverEarned;
+        public bool IsEndless;
+        public SinHeroType HeroUsed;
+        public int ChestsOpened;
     }
 
     [Serializable]

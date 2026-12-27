@@ -304,6 +304,12 @@ namespace AshenSanctum
             RegisterSfxVariants(SfxType.ButtonClick, "Audio/SFX/button_click");
             RegisterSfxVariants(SfxType.Victory, "Audio/SFX/victory");
             RegisterSfxVariants(SfxType.GameOver, "Audio/SFX/game_over");
+
+            // v0.3.0 Megabonk Chests, Shrines, Stage Portals & Lv 5 Evolutions
+            RegisterSfxVariants(SfxType.ChestOpen, "Audio/SFX/level_up");
+            RegisterSfxVariants(SfxType.ShrineCharge, "Audio/SFX/exp_pickup_2", "Audio/SFX/kill_streak");
+            RegisterSfxVariants(SfxType.PortalOpen, "Audio/SFX/wave_thunder");
+            RegisterSfxVariants(SfxType.WeaponEvolve, "Audio/SFX/victory");
         }
 
         private void RegisterSfxVariants(SfxType type, params string[] resourcePaths)
@@ -391,6 +397,22 @@ namespace AshenSanctum
                 float streakLift = Mathf.Clamp((_activeStreakCount - 10) / 100f, 0f, 0.22f);
                 pitch = 1.0f + streakLift;
             }
+            else if (type == SfxType.ChestOpen)
+            {
+                pitch = 1.18f;
+            }
+            else if (type == SfxType.ShrineCharge)
+            {
+                pitch = 0.92f;
+            }
+            else if (type == SfxType.PortalOpen)
+            {
+                pitch = 1.12f;
+            }
+            else if (type == SfxType.WeaponEvolve)
+            {
+                pitch = 1.10f;
+            }
             else if (ShouldApplyPitchJitter(type))
             {
                 pitch = 1.0f + UnityEngine.Random.Range(-0.07f, 0.07f);
@@ -451,6 +473,18 @@ namespace AshenSanctum
                     break;
                 case SfxType.LevelUp:
                     ApplyDuck(0.45f, 1.10f);
+                    break;
+                case SfxType.ChestOpen:
+                    ApplyDuck(0.35f, 1.25f);
+                    break;
+                case SfxType.ShrineCharge:
+                    ApplyDuck(0.24f, 1.50f);
+                    break;
+                case SfxType.PortalOpen:
+                    ApplyDuck(0.42f, 1.05f);
+                    break;
+                case SfxType.WeaponEvolve:
+                    ApplyDuck(0.45f, 0.95f);
                     break;
                 case SfxType.Victory:
                 case SfxType.GameOver:
@@ -515,7 +549,10 @@ namespace AshenSanctum
 
             bool isModalPaused = GameManager.Instance != null &&
                                  (GameManager.Instance.CurrentState == GameState.Paused ||
-                                  GameManager.Instance.CurrentState == GameState.LevelUp);
+                                  GameManager.Instance.CurrentState == GameState.LevelUp ||
+                                  GameManager.Instance.CurrentState == GameState.ShrineChoice ||
+                                  GameManager.Instance.CurrentState == GameState.ChestReward ||
+                                  GameManager.Instance.CurrentState == GameState.StageClear);
 
             float desiredCombat = Mathf.Clamp01(_waveCombatTarget + _streakPercussionBoost);
             if (GameManager.Instance != null && GameManager.Instance.CurrentState == GameState.Title)
@@ -555,7 +592,11 @@ namespace AshenSanctum
             if (GameManager.Instance != null)
             {
                 GameState st = GameManager.Instance.CurrentState;
-                if (st == GameState.LevelUp || st == GameState.Paused)
+                if (st == GameState.LevelUp ||
+                    st == GameState.Paused ||
+                    st == GameState.ShrineChoice ||
+                    st == GameState.ChestReward ||
+                    st == GameState.StageClear)
                 {
                     stateAtten = 0.68f;
                 }
@@ -642,6 +683,10 @@ namespace AshenSanctum
                 case SfxType.GameOver:
                 case SfxType.PlayerHurt:
                 case SfxType.CritHit:
+                case SfxType.ChestOpen:
+                case SfxType.ShrineCharge:
+                case SfxType.PortalOpen:
+                case SfxType.WeaponEvolve:
                     return true;
                 default:
                     return false;
@@ -659,6 +704,10 @@ namespace AshenSanctum
                 case SfxType.Lightning: return 1.05f;
                 case SfxType.KillStreak: return 1.08f;
                 case SfxType.LevelUp: return 1.10f;
+                case SfxType.ChestOpen: return 1.12f;
+                case SfxType.ShrineCharge: return 1.04f;
+                case SfxType.PortalOpen: return 1.16f;
+                case SfxType.WeaponEvolve: return 1.22f;
                 case SfxType.Hit: return 0.86f;
                 case SfxType.ExpPickup: return 0.78f;
                 default: return 0.96f;
@@ -679,6 +728,10 @@ namespace AshenSanctum
                 case SfxType.FirePool: return 0.055f;
                 case SfxType.WaveThunder: return 0.350f;
                 case SfxType.KillStreak: return 0.250f;
+                case SfxType.ChestOpen: return 0.200f;
+                case SfxType.ShrineCharge: return 0.150f;
+                case SfxType.PortalOpen: return 0.300f;
+                case SfxType.WeaponEvolve: return 0.250f;
                 default: return 0f;
             }
         }
@@ -692,6 +745,10 @@ namespace AshenSanctum
                 case SfxType.Victory:
                 case SfxType.GameOver:
                 case SfxType.KillStreak:
+                case SfxType.ChestOpen:
+                case SfxType.ShrineCharge:
+                case SfxType.PortalOpen:
+                case SfxType.WeaponEvolve:
                     return false;
                 default:
                     return true;

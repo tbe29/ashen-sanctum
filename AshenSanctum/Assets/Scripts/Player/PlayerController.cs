@@ -28,6 +28,7 @@ namespace AshenSanctum
         private float _invulnRemaining;
         private float _dashTrailTimer;
         private Vector3 _knockbackVelocity;
+        private GameObject _visualRoot;
 
         private void Awake()
         {
@@ -39,12 +40,28 @@ namespace AshenSanctum
             Instance = this;
         }
 
+        private void OnEnable()
+        {
+            GameEvents.OnHeroSelected += HandleHeroSelected;
+        }
+
+        private void OnDisable()
+        {
+            GameEvents.OnHeroSelected -= HandleHeroSelected;
+        }
+
         private void OnDestroy()
         {
+            GameEvents.OnHeroSelected -= HandleHeroSelected;
             if (Instance == this)
             {
                 Instance = null;
             }
+        }
+
+        private void HandleHeroSelected(SinHeroType hero)
+        {
+            ApplySelectedHero(hero);
         }
 
         public void Initialize()
@@ -55,21 +72,87 @@ namespace AshenSanctum
                 Stats = gameObject.AddComponent<PlayerStats>();
             }
 
-            GameObject visual = ProceduralMeshFactory.CreatePlayerVisual(transform);
-            if (visual != null)
-            {
-                Animator = visual.GetComponent<ProceduralAnimator>();
-            }
-            if (Animator == null)
-            {
-                Animator = GetComponentInChildren<ProceduralAnimator>();
-            }
+            MetaProgressionManager.Initialize();
+            ApplySelectedHero(MetaProgressionManager.SelectedHero);
 
             FacingDirection = Vector3.forward;
             transform.position = Vector3.zero;
             transform.rotation = Quaternion.LookRotation(FacingDirection, Vector3.up);
 
             Stats.ResetForNewRun();
+        }
+
+        public void ApplySelectedHero(SinHeroType hero)
+        {
+            if (_visualRoot != null)
+            {
+                _visualRoot.SetActive(false);
+                Destroy(_visualRoot);
+                _visualRoot = null;
+            }
+            else
+            {
+                // Clean up any pre-existing visual child before spawning the selected Sin Hero
+                ProceduralAnimator existingAnim = GetComponentInChildren<ProceduralAnimator>(true);
+                if (existingAnim != null && existingAnim.gameObject != gameObject)
+                {
+                    existingAnim.gameObject.SetActive(false);
+                    Destroy(existingAnim.gameObject);
+                }
+            }
+
+            Animator = null;
+
+            GameObject visual = ProceduralMeshFactory.CreatePlayerVisual(hero, transform);
+            _visualRoot = visual;
+            if (visual != null)
+            {
+                Animator = visual.GetComponent<ProceduralAnimator>();
+            }
+            if (Animator == null && visual != null)
+            {
+                Animator = visual.GetComponentInChildren<ProceduralAnimator>();
+            }
+
+            if (Animator != null)
+            {
+                Animator.ResetVisualState();
+            }
+
+            if (Stats != null)
+            {
+                Stats.SetHero(hero);
+            }
+        }
+
+        public void PrepareForNextStage()
+        {
+            transform.position = Vector3.zero;
+            FacingDirection = Vector3.forward;
+            transform.rotation = Quaternion.LookRotation(FacingDirection, Vector3.up);
+
+            IsDashing = false;
+            _dashDirection = Vector3.forward;
+            _dashRemaining = 0f;
+            _dashCooldownRemaining = 0f;
+            _invulnRemaining = 0.85f;
+            IsInvulnerable = true;
+            _dashTrailTimer = 0f;
+            _knockbackVelocity = Vector3.zero;
+            MobileInputBridge.Reset();
+
+            if (Stats != null)
+            {
+                Stats.Heal(Stats.MaxHealth * 0.35f);
+                GameEvents.RaisePlayerDashCooldownChanged(0f, Stats.DashCooldown);
+            }
+
+            if (Animator != null)
+            {
+                Animator.SetDashVisual(false);
+                Animator.SetInvulnerableBlink(false);
+                Animator.SetMoveSpeedRatio(0f);
+            }
         }
 
         public void ResetForNewRun()
@@ -112,10 +195,14 @@ namespace AshenSanctum
             _invulnRemaining = HitInvulnerabilityDuration;
             IsInvulnerable = true;
 
-            knockbackDir.y = 0f;
-            if (knockbackDir.sqrMagnitude > 0.001f)
+            // Pride's Sovereign Will grants knockback immunity while at/above 85% HP
+            if (Stats == null || !Stats.HasFullHpKnockbackImmunity)
             {
-                _knockbackVelocity = knockbackDir.normalized * HitKnockbackImpulse;
+                knockbackDir.y = 0f;
+                if (knockbackDir.sqrMagnitude > 0.001f)
+                {
+                    _knockbackVelocity = knockbackDir.normalized * HitKnockbackImpulse;
+                }
             }
 
             if (Animator != null)
@@ -416,7 +503,7 @@ namespace AshenSanctum
                 return;
             }
 
-            float wakeDamage = 4f * (Stats != null ? Stats.DamageMultiplier : 1f);
+            float wakeDamage = 4f * (Stats != null ? Stats.GetDynamicDamageMultiplier() : 1f);
             List<EnemyController> nearby = WaveDirector.Instance.FindEnemiesInRadius(origin, 2.1f);
             for (int i = 0; i < nearby.Count; i++)
             {
@@ -438,6 +525,10 @@ namespace AshenSanctum
                 }
 
                 enemy.TakeDamage(wakeDamage, dir, 6.5f);
+                if (Stats != null)
+                {
+                    Stats.NotifyDamageDealt(wakeDamage);
+                }
             }
         }
     }

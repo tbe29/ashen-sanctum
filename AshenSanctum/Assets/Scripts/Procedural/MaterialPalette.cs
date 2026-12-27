@@ -10,18 +10,22 @@ namespace AshenSanctum
     /// </summary>
     public static class MaterialPalette
     {
-        // High-contrast Gothic Dark Fantasy Color Constants
-        public static readonly Color ObsidianColor = new Color(0.106f, 0.098f, 0.125f, 1f);        // #1B1920
-        public static readonly Color GraniteColor = new Color(0.184f, 0.173f, 0.220f, 1f);         // #2F2C38
-        public static readonly Color AntiqueGoldColor = new Color(0.784f, 0.608f, 0.294f, 1f);     // #C89B4B
-        public static readonly Color CrimsonCloakColor = new Color(0.478f, 0.071f, 0.125f, 1f);    // #7A1220
-        public static readonly Color BoneIvoryColor = new Color(0.812f, 0.780f, 0.706f, 1f);       // #CFC7B4
+        // High-contrast Hades / Torchlight Dark Fantasy Color Constants
+        public static readonly Color ObsidianColor = new Color(0.204f, 0.196f, 0.298f, 1f);        // #34324C
+        public static readonly Color GraniteColor = new Color(0.290f, 0.278f, 0.408f, 1f);         // #4A4768
+        public static readonly Color AntiqueGoldColor = new Color(0.922f, 0.745f, 0.349f, 1f);     // #EBBE59
+        public static readonly Color CrimsonCloakColor = new Color(0.686f, 0.118f, 0.212f, 1f);    // #AF1E36
+        public static readonly Color BoneIvoryColor = new Color(0.925f, 0.894f, 0.816f, 1f);       // #ECE4D0
         public static readonly Color BloodGlowColor = new Color(0.878f, 0.118f, 0.216f, 1f);       // #E01E37
         public static readonly Color SoulCyanColor = new Color(0.231f, 0.957f, 0.984f, 1f);        // #3BF4FB
         public static readonly Color AbyssVioletColor = new Color(0.616f, 0.306f, 0.867f, 1f);     // #9D4EDD
         public static readonly Color HolyGoldColor = new Color(1.000f, 0.820f, 0.400f, 1f);        // #FFD166
         public static readonly Color BrimstoneOrangeColor = new Color(1.000f, 0.369f, 0.102f, 1f); // #FF5E1A
         public static readonly Color HealGreenColor = new Color(0.290f, 0.871f, 0.502f, 1f);       // #4ADE80
+        public static readonly Color FrostIceColor = new Color(0.42f, 0.88f, 1.00f, 1f);           // #6BE0FF
+        public static readonly Color LustMagentaColor = new Color(0.98f, 0.22f, 0.62f, 1f);        // #FA389E
+        public static readonly Color ShrineTealColor = new Color(0.18f, 0.96f, 0.78f, 1f);         // #2EF5C7
+        public static readonly Color PortalVioletColor = new Color(0.76f, 0.36f, 1.00f, 1f);       // #C25CFF
 
         // Contract-required Shared Materials
         public static Material ObsidianStone { get; private set; }
@@ -43,6 +47,13 @@ namespace AshenSanctum
         public static Material WraithMist { get; private set; }
         public static Material HitFlashWhite { get; private set; }
         public static Material ShadowDecal { get; private set; }
+
+        // v0.3.0 Seven Deadly Sins & World Interactable HDR Materials
+        public static Material FrostIceGlow { get; private set; }
+        public static Material LustMagentaGlow { get; private set; }
+        public static Material ShrineTealGlow { get; private set; }
+        public static Material PortalVioletGlow { get; private set; }
+        public static Material GoldChestTrim { get; private set; }
 
         // Extended Track B Shared Materials (zero per-object allocation)
         public static Material DarkLeather { get; private set; }
@@ -70,12 +81,62 @@ namespace AshenSanctum
         private static Texture2D _runeRingTex;
         private static Texture2D _rainStreakTex;
         private static Material _rainSplashRingMat;
+        private struct HeroMatKey : IEquatable<HeroMatKey>
+        {
+            private readonly int _br;
+            private readonly int _bg;
+            private readonly int _bb;
+            private readonly int _er;
+            private readonly int _eg;
+            private readonly int _eb;
+            private readonly int _ei;
+
+            public HeroMatKey(Color baseCol, Color emitCol, float emitIntensity)
+            {
+                _br = Mathf.Clamp(Mathf.RoundToInt(baseCol.r * 255f), 0, 512);
+                _bg = Mathf.Clamp(Mathf.RoundToInt(baseCol.g * 255f), 0, 512);
+                _bb = Mathf.Clamp(Mathf.RoundToInt(baseCol.b * 255f), 0, 512);
+                _er = Mathf.Clamp(Mathf.RoundToInt(emitCol.r * 255f), 0, 512);
+                _eg = Mathf.Clamp(Mathf.RoundToInt(emitCol.g * 255f), 0, 512);
+                _eb = Mathf.Clamp(Mathf.RoundToInt(emitCol.b * 255f), 0, 512);
+                _ei = Mathf.Clamp(Mathf.RoundToInt(emitIntensity * 100f), 0, 2000);
+            }
+
+            public bool Equals(HeroMatKey other)
+            {
+                return _br == other._br && _bg == other._bg && _bb == other._bb
+                    && _er == other._er && _eg == other._eg && _eb == other._eb
+                    && _ei == other._ei;
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is HeroMatKey other && Equals(other);
+            }
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int h = _br;
+                    h = (h * 397) ^ _bg;
+                    h = (h * 397) ^ _bb;
+                    h = (h * 397) ^ _er;
+                    h = (h * 397) ^ _eg;
+                    h = (h * 397) ^ _eb;
+                    h = (h * 397) ^ _ei;
+                    return h;
+                }
+            }
+        }
+
         private static readonly Dictionary<int, Material> _weatherStreakMaterials = new Dictionary<int, Material>(8);
+        private static readonly Dictionary<HeroMatKey, Material> _heroTintedMaterials = new Dictionary<HeroMatKey, Material>(32);
         private static bool _initialized;
 
         public static void Initialize()
         {
-            if (_initialized && ObsidianStone != null && ParticleAdditive != null)
+            if (_initialized && ObsidianStone != null && ParticleAdditive != null && FrostIceGlow != null && GoldChestTrim != null)
             {
                 return;
             }
@@ -87,38 +148,38 @@ namespace AshenSanctum
             Texture2D radialGlow = GetRadialGlowTexture();
             GetRainStreakTexture();
 
-            // Stone & Architectural Materials
-            ObsidianStone = CreateOpaqueMaterial(ObsidianColor, 0.14f, 0.38f);
-            WeatheredGranite = CreateOpaqueMaterial(GraniteColor, 0.08f, 0.28f, wallTex);
-            WallStone = CreateOpaqueMaterial(new Color(0.165f, 0.155f, 0.195f, 1f), 0.06f, 0.22f, wallTex);
-            WallStone.mainTextureScale = new Vector2(2f, 1.5f);
+            // Stone & Architectural Materials (vibrant moonlit indigo-slate so silhouettes pop on mobile!)
+            ObsidianStone = CreateOpaqueMaterial(ObsidianColor, 0.20f, 0.46f);
+            WeatheredGranite = CreateOpaqueMaterial(GraniteColor, 0.12f, 0.36f, wallTex);
+            WallStone = CreateOpaqueMaterial(new Color(0.265f, 0.255f, 0.375f, 1f), 0.10f, 0.32f, wallTex);
+            WallStone.mainTextureScale = new Vector2(3f, 1.5f);
 
-            GravestoneStone = CreateOpaqueMaterial(new Color(0.22f, 0.21f, 0.25f, 1f), 0.04f, 0.18f);
-            OuterEarth = CreateOpaqueMaterial(new Color(0.068f, 0.060f, 0.082f, 1f), 0.0f, 0.10f);
+            GravestoneStone = CreateOpaqueMaterial(new Color(0.35f, 0.34f, 0.46f, 1f), 0.06f, 0.28f);
+            OuterEarth = CreateOpaqueMaterial(new Color(0.135f, 0.125f, 0.205f, 1f), 0.02f, 0.16f);
 
-            // Wet rain-slicked cobblestones catch dynamic brazier firelight & storm lightning highlights
-            CrackedFloorStone = CreateOpaqueMaterial(new Color(0.68f, 0.65f, 0.74f, 1f), 0.08f, 0.36f, cobble);
-            CrackedFloorStone.mainTextureScale = new Vector2(14f, 14f);
+            // Wet moonlit cobblestones tiled cleanly across the 110m x 110m courtyard
+            CrackedFloorStone = CreateOpaqueMaterial(new Color(0.84f, 0.84f, 0.96f, 1f), 0.10f, 0.42f, cobble);
+            CrackedFloorStone.mainTextureScale = new Vector2(28f, 28f);
 
             SanctumRuneFloor = CreateTransparentTexturedMaterial(
-                new Color(1.35f, 0.16f, 0.30f, 0.78f),
+                new Color(1.35f, 0.20f, 0.36f, 0.82f),
                 sanctumDecal,
                 true);
             SanctumRuneFloor.renderQueue = 2995;
 
-            // Metals & Cloth
-            AgedIron = CreateOpaqueMaterial(new Color(0.17f, 0.17f, 0.20f, 1f), 0.68f, 0.42f);
-            DarkSteel = CreateOpaqueMaterial(new Color(0.24f, 0.25f, 0.31f, 1f), 0.78f, 0.56f);
-            AntiqueGold = CreateOpaqueMaterial(AntiqueGoldColor, 0.84f, 0.66f);
-            DarkLeather = CreateOpaqueMaterial(new Color(0.14f, 0.10f, 0.11f, 1f), 0.08f, 0.28f);
-            RustyBlade = CreateOpaqueMaterial(new Color(0.34f, 0.22f, 0.18f, 1f), 0.52f, 0.28f);
+            // Metals & Cloth (higher contrast & crisp specular rim smoothness)
+            AgedIron = CreateOpaqueMaterial(new Color(0.28f, 0.28f, 0.36f, 1f), 0.70f, 0.54f);
+            DarkSteel = CreateOpaqueMaterial(new Color(0.38f, 0.42f, 0.54f, 1f), 0.78f, 0.68f);
+            AntiqueGold = CreateEmissiveMaterial(AntiqueGoldColor, AntiqueGoldColor, 0.18f, 0.84f, 0.74f);
+            DarkLeather = CreateOpaqueMaterial(new Color(0.25f, 0.18f, 0.22f, 1f), 0.10f, 0.36f);
+            RustyBlade = CreateOpaqueMaterial(new Color(0.52f, 0.34f, 0.26f, 1f), 0.58f, 0.42f);
 
             CrimsonCloak = CreateEmissiveMaterial(
                 CrimsonCloakColor,
-                new Color(0.52f, 0.05f, 0.10f, 1f),
-                0.45f,
-                0.05f,
-                0.22f);
+                new Color(0.76f, 0.10f, 0.20f, 1f),
+                0.52f,
+                0.08f,
+                0.34f);
 
             // HDR Overdrive Emissive Gameplay Accents (>1.0 intensity drives GPU Bloom halo!)
             BloodGlow = CreateEmissiveMaterial(BloodGlowColor, BloodGlowColor, 2.6f, 0.15f, 0.5f);
@@ -128,37 +189,47 @@ namespace AshenSanctum
             BrimstoneOrangeGlow = CreateEmissiveMaterial(BrimstoneOrangeColor, BrimstoneOrangeColor, 2.6f, 0.1f, 0.45f);
             GhoulEyeGlow = CreateEmissiveMaterial(new Color(0.95f, 0.78f, 0.25f, 1f), new Color(1.0f, 0.75f, 0.20f, 1f), 2.3f, 0f, 0.4f);
             HealGreenGlow = CreateEmissiveMaterial(HealGreenColor, HealGreenColor, 2.3f, 0.1f, 0.5f);
+            FrostIceGlow = CreateEmissiveMaterial(FrostIceColor, FrostIceColor, 2.35f, 0.15f, 0.72f);
+            LustMagentaGlow = CreateEmissiveMaterial(LustMagentaColor, LustMagentaColor, 2.55f, 0.15f, 0.60f);
+            ShrineTealGlow = CreateEmissiveMaterial(ShrineTealColor, ShrineTealColor, 2.40f, 0.12f, 0.65f);
+            PortalVioletGlow = CreateEmissiveMaterial(PortalVioletColor, PortalVioletColor, 2.65f, 0.18f, 0.70f);
+            GoldChestTrim = CreateEmissiveMaterial(HolyGoldColor, new Color(1.00f, 0.78f, 0.26f, 1f), 1.35f, 0.86f, 0.78f);
 
-            // Enemy Specific Materials
-            BoneIvory = CreateOpaqueMaterial(BoneIvoryColor, 0.05f, 0.32f);
-            GhoulFlesh = CreateOpaqueMaterial(new Color(0.32f, 0.39f, 0.33f, 1f), 0.05f, 0.26f);
+            // Enemy Specific Materials (crisp silhouettes against moonlit indigo flagstones)
+            BoneIvory = CreateEmissiveMaterial(BoneIvoryColor, new Color(0.84f, 0.80f, 0.70f, 1f), 0.14f, 0.06f, 0.42f);
+            GhoulFlesh = CreateEmissiveMaterial(
+                new Color(0.42f, 0.60f, 0.46f, 1f),
+                new Color(0.18f, 0.42f, 0.24f, 1f),
+                0.16f,
+                0.06f,
+                0.38f);
             AcolyteRobe = CreateEmissiveMaterial(
-                new Color(0.36f, 0.05f, 0.11f, 1f),
-                new Color(0.34f, 0.03f, 0.08f, 1f),
-                0.48f,
-                0.05f,
-                0.22f);
+                new Color(0.54f, 0.09f, 0.22f, 1f),
+                new Color(0.58f, 0.06f, 0.18f, 1f),
+                0.55f,
+                0.08f,
+                0.32f);
 
             WraithMist = CreateEmissiveMaterial(
-                new Color(0.18f, 0.14f, 0.34f, 1f),
-                new Color(0.26f, 0.48f, 0.76f, 1f),
-                1.25f,
-                0.05f,
-                0.35f);
+                new Color(0.28f, 0.26f, 0.54f, 1f),
+                new Color(0.34f, 0.64f, 0.96f, 1f),
+                1.35f,
+                0.08f,
+                0.44f);
 
             BossArmor = CreateEmissiveMaterial(
-                new Color(0.11f, 0.09f, 0.13f, 1f),
-                new Color(0.42f, 0.04f, 0.09f, 1f),
-                0.55f,
+                new Color(0.20f, 0.17f, 0.28f, 1f),
+                new Color(0.58f, 0.08f, 0.18f, 1f),
+                0.64f,
                 0.78f,
-                0.62f);
+                0.72f);
 
             BossMantle = CreateEmissiveMaterial(
-                new Color(0.32f, 0.04f, 0.08f, 1f),
-                new Color(0.65f, 0.06f, 0.12f, 1f),
-                0.85f,
-                0.1f,
-                0.28f);
+                new Color(0.52f, 0.08f, 0.16f, 1f),
+                new Color(0.84f, 0.10f, 0.22f, 1f),
+                0.95f,
+                0.12f,
+                0.36f);
 
             StainedGlassCrimson = CreateEmissiveMaterial(
                 new Color(0.55f, 0.08f, 0.18f, 1f),
@@ -285,6 +356,34 @@ namespace AshenSanctum
                 Color hdrFallback = baseColor + emissionColor * (emissionIntensity * 0.45f);
                 hdrFallback.a = 1f;
                 mat.SetColor("_Color", hdrFallback);
+            }
+
+            return mat;
+        }
+
+        public static Material CreateHeroTintedMaterial(Color baseColor, Color emissionColor, float emissionIntensity = 0f)
+        {
+            HeroMatKey key = new HeroMatKey(baseColor, emissionColor, emissionIntensity);
+            Material cached;
+            if (_heroTintedMaterials.TryGetValue(key, out cached) && cached != null)
+            {
+                return cached;
+            }
+
+            Material mat;
+            if (emissionIntensity > 0.001f)
+            {
+                mat = CreateEmissiveMaterial(baseColor, emissionColor, emissionIntensity, 0.26f, 0.56f);
+            }
+            else
+            {
+                mat = CreateOpaqueMaterial(baseColor, 0.24f, 0.50f);
+            }
+
+            mat.name = "Procedural_HeroTintedMat";
+            if (_heroTintedMaterials.Count < 64 || _heroTintedMaterials.ContainsKey(key))
+            {
+                _heroTintedMaterials[key] = mat;
             }
 
             return mat;
@@ -519,9 +618,9 @@ namespace AshenSanctum
                     int col = shiftedX / colW;
                     int localX = shiftedX % colW;
 
-                    // Deterministic per-flagstone shade
+                    // Deterministic per-flagstone shade (brighter moonlit indigo-slate for crisp Hades readability)
                     float tileHash = Hash2D(col + row * 17, row * 31 + 7);
-                    float tileTone = 0.21f + tileHash * 0.11f;
+                    float tileTone = 0.34f + tileHash * 0.15f;
 
                     // Subtle weathered stone grain
                     float grain1 = Mathf.PerlinNoise(x * 0.09f + 11.3f, y * 0.09f + 4.7f);
@@ -534,18 +633,18 @@ namespace AshenSanctum
                     int distEdgeY = Mathf.Min(localY, rowH - 1 - localY);
                     float distEdge = Mathf.Min(distEdgeX, distEdgeY) + edgeWobble;
 
-                    float shade = tileTone + grain * 0.075f;
+                    float shade = tileTone + grain * 0.09f;
 
-                    // Subtle chisel bevel near flagstone edge
-                    if (distEdge > 2.2f && distEdge < 5.5f)
+                    // Crisp stylized chisel bevel near flagstone edge
+                    if (distEdge > 2.2f && distEdge < 5.8f)
                     {
                         if (localY < 6 || localX < 6)
                         {
-                            shade += 0.045f;
+                            shade += 0.072f;
                         }
                         else
                         {
-                            shade -= 0.03f;
+                            shade -= 0.048f;
                         }
                     }
 
@@ -555,20 +654,20 @@ namespace AshenSanctum
                         float crackDist = Mathf.Abs((localX - localY * 0.85f) + (grain1 - 0.5f) * 14f - 10f);
                         if (crackDist < 1.1f && distEdge > 4f)
                         {
-                            shade *= 0.45f;
+                            shade *= 0.48f;
                         }
                     }
 
-                    // Deep recessed mortar seam
+                    // High-contrast recessed mortar seam so flagstones pop cleanly on mobile
                     float groutFactor = Mathf.Clamp01((distEdge - 1.2f) / 1.8f);
-                    float finalVal = Mathf.Lerp(0.065f, shade, groutFactor);
+                    float finalVal = Mathf.Lerp(0.115f, shade, groutFactor);
 
-                    // Faint cool obsidian-slate tint with subtle moss/violet undertones
-                    float moss = Mathf.Clamp01((grain1 - 0.62f) * 2.0f) * 0.03f;
+                    // Lush moonlit indigo-slate tint with subtle moss/violet undertones
+                    float moss = Mathf.Clamp01((grain1 - 0.62f) * 2.0f) * 0.04f;
                     Color c = new Color(
-                        Mathf.Clamp01(finalVal * 0.96f),
-                        Mathf.Clamp01(finalVal * 0.93f + moss),
-                        Mathf.Clamp01(finalVal * 1.10f),
+                        Mathf.Clamp01(finalVal * 0.93f),
+                        Mathf.Clamp01(finalVal * 0.92f + moss),
+                        Mathf.Clamp01(finalVal * 1.14f),
                         1f);
 
                     pixels[y * size + x] = c;
@@ -778,13 +877,17 @@ namespace AshenSanctum
 
                     float h = Hash2D(col * 13 + row, row * 29 + 5);
                     float noise = Mathf.PerlinNoise(x * 0.14f + 3f, y * 0.14f + 9f) - 0.5f;
-                    float val = 0.66f + h * 0.24f + noise * 0.14f;
+                    float val = 0.72f + h * 0.24f + noise * 0.12f;
 
                     int distEdge = Mathf.Min(Mathf.Min(lx, colW - 1 - lx), Mathf.Min(ly, rowH - 1 - ly));
                     float mortar = Mathf.Clamp01((distEdge - 0.8f) / 1.5f);
-                    float shade = Mathf.Lerp(0.28f, val, mortar);
+                    float shade = Mathf.Lerp(0.30f, val, mortar);
 
-                    pixels[y * size + x] = new Color(shade, shade * 0.98f, shade * 1.04f, 1f);
+                    pixels[y * size + x] = new Color(
+                        Mathf.Clamp01(shade * 0.96f),
+                        Mathf.Clamp01(shade * 0.95f),
+                        Mathf.Clamp01(shade * 1.07f),
+                        1f);
                 }
             }
 

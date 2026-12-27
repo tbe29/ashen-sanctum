@@ -24,6 +24,7 @@ namespace AshenSanctum
         private const int SlashPoolSize = 20;
         private const int DomePoolSize = 10;
         private const int BoltPoolSize = 10;
+        private const int ChainBeamPoolSize = 24;
 
         private const float DebrisGravity = -22f;
         private const float DebrisGroundY = 0.08f;
@@ -35,7 +36,8 @@ namespace AshenSanctum
             GoldenRuneBrand,
             CharredMagmaScorch,
             AbyssalVoidBrand,
-            CrimsonRuneBrand
+            CrimsonRuneBrand,
+            FrostRuneBrand
         }
 
         private enum DebrisTheme
@@ -44,7 +46,10 @@ namespace AshenSanctum
             SoulCrystalShatter,
             MoltenCinders,
             VolcanicCataclysm,
-            LightningSlag
+            LightningSlag,
+            FrostShards,
+            GoldTreasureShards,
+            EvolutionCrystalShards
         }
 
         private struct PooledLightSlot
@@ -69,6 +74,7 @@ namespace AshenSanctum
             public MeshFilter Filter;
             public MeshRenderer Renderer;
             public bool Active;
+            public bool Unscaled;
             public Vector3 Position;
             public Vector3 Velocity;
             public Vector3 AngularVelocity;
@@ -144,6 +150,24 @@ namespace AshenSanctum
             public bool Active;
         }
 
+        private struct PooledChainBeamSlot
+        {
+            public GameObject Root;
+            public LineRenderer CoreLine;
+            public LineRenderer AuraLine;
+            public Material CoreMat;
+            public Material AuraMat;
+            public Vector3[] BasePts;
+            public Vector3[] WorkPts;
+            public Color BaseColor;
+            public float CoreWidth;
+            public float AuraWidth;
+            public float Elapsed;
+            public float Duration;
+            public float NextJitterTime;
+            public bool Active;
+        }
+
         private Transform _vfxContainer;
         private Transform _poolContainer;
 
@@ -174,6 +198,9 @@ namespace AshenSanctum
 
         private PooledBoltSlot[] _boltPool;
         private int _boltCursor;
+
+        private PooledChainBeamSlot[] _chainBeamPool;
+        private int _chainBeamCursor;
 
         private Material _hdrParticleAdditiveMat;
         private Mesh _cachedCubeMesh;
@@ -230,13 +257,14 @@ namespace AshenSanctum
             UpdatePooledMeshFx(_ringPool, dt, unscaledDt);
             UpdatePooledMeshFx(_slashPool, dt, unscaledDt);
             UpdatePooledMeshFx(_domePool, dt, unscaledDt);
+            UpdatePooledDebris(dt, unscaledDt);
 
             if (dt > 0f)
             {
-                UpdatePooledDebris(dt);
                 UpdatePooledDecals(dt);
                 UpdatePooledAfterimages(dt);
                 UpdatePooledBolts(dt);
+                UpdatePooledChainBeams(dt);
             }
         }
 
@@ -300,7 +328,111 @@ namespace AshenSanctum
                 case VfxType.HealBurst:
                     SpawnHealBurstVfx(position, s);
                     break;
+                case VfxType.ChainWhip:
+                    SpawnChainWhipVfx(position, rotation, s);
+                    break;
+                case VfxType.FrostNova:
+                    SpawnFrostNovaVfx(position, s);
+                    break;
+                case VfxType.ChestBurst:
+                    SpawnChestBurstVfx(position, s);
+                    break;
+                case VfxType.ShrineActivate:
+                    SpawnShrineActivateVfx(position, s);
+                    break;
+                case VfxType.PortalVortex:
+                    SpawnPortalVortexVfx(position, s);
+                    break;
+                case VfxType.WeaponEvolve:
+                    SpawnWeaponEvolveVfx(position, s);
+                    break;
             }
+        }
+
+        /// <summary>
+        /// Zero-GC pooled jagged/arched HDR LineRenderer beam connecting fromPos to toPos.
+        /// Powers both Lust's Blood Chains and Cathedral Lightning Lv 5 Wrath Tempest chain-lightning.
+        /// </summary>
+        public void SpawnChainBeam(Vector3 fromPos, Vector3 toPos, Color color, float duration = 0.24f)
+        {
+            MaterialPalette.Initialize();
+            EnsureContainers();
+
+            if (_chainBeamPool == null || _chainBeamPool.Length == 0)
+            {
+                return;
+            }
+
+            int chosenIdx = -1;
+            for (int i = 0; i < _chainBeamPool.Length; i++)
+            {
+                int idx = (_chainBeamCursor + i) % _chainBeamPool.Length;
+                if (!_chainBeamPool[idx].Active)
+                {
+                    chosenIdx = idx;
+                    break;
+                }
+            }
+
+            if (chosenIdx < 0)
+            {
+                chosenIdx = _chainBeamCursor;
+            }
+            _chainBeamCursor = (chosenIdx + 1) % _chainBeamPool.Length;
+
+            PooledChainBeamSlot slot = _chainBeamPool[chosenIdx];
+            slot.Active = true;
+            slot.Elapsed = 0f;
+            slot.Duration = Mathf.Max(0.08f, duration);
+            slot.NextJitterTime = 0.048f;
+            slot.BaseColor = color;
+
+            Vector3 delta = toPos - fromPos;
+            float dist = delta.magnitude;
+            Vector3 dir = dist > 0.001f ? (delta / dist) : Vector3.forward;
+            Vector3 lateral = Vector3.Cross(dir, Vector3.up);
+            if (lateral.sqrMagnitude < 0.001f)
+            {
+                lateral = Vector3.right;
+            }
+            else
+            {
+                lateral.Normalize();
+            }
+
+            float archHeight = Mathf.Clamp(dist * 0.14f, 0.20f, 0.90f);
+            float kinkAmp = Mathf.Clamp(dist * 0.095f, 0.14f, 0.48f);
+            float flip = (Random.value > 0.5f) ? 1f : -1f;
+
+            int count = slot.BasePts.Length;
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)(count - 1);
+                Vector3 p = Vector3.Lerp(fromPos, toPos, t);
+                if (i > 0 && i < count - 1)
+                {
+                    float sinArc = Mathf.Sin(t * Mathf.PI);
+                    float zig = ((i % 2 == 0) ? 1f : -1f) * flip;
+                    p += Vector3.up * (sinArc * archHeight + Random.Range(-0.10f, 0.14f) * sinArc);
+                    p += lateral * (zig * kinkAmp * sinArc * Random.Range(0.55f, 1.15f));
+                }
+                slot.BasePts[i] = p;
+                slot.WorkPts[i] = p;
+            }
+
+            slot.CoreLine.SetPositions(slot.WorkPts);
+            slot.AuraLine.SetPositions(slot.WorkPts);
+            slot.CoreLine.startWidth = slot.CoreWidth;
+            slot.CoreLine.endWidth = slot.CoreWidth * 0.78f;
+            slot.AuraLine.startWidth = slot.AuraWidth;
+            slot.AuraLine.endWidth = slot.AuraWidth * 0.78f;
+
+            Color coreCol = Color.Lerp(color, Color.white, 0.65f);
+            MaterialPalette.SetTransparentMaterialColor(slot.CoreMat, Hdr(coreCol, 2.55f, 1.0f), true);
+            MaterialPalette.SetTransparentMaterialColor(slot.AuraMat, Hdr(color, 2.30f, 0.92f), true);
+
+            slot.Root.SetActive(true);
+            _chainBeamPool[chosenIdx] = slot;
         }
 
         /// <summary>
@@ -618,6 +750,18 @@ namespace AshenSanctum
                     if (_boltPool[i].Root != null)
                     {
                         _boltPool[i].Root.SetActive(false);
+                    }
+                }
+            }
+
+            if (_chainBeamPool != null)
+            {
+                for (int i = 0; i < _chainBeamPool.Length; i++)
+                {
+                    _chainBeamPool[i].Active = false;
+                    if (_chainBeamPool[i].Root != null)
+                    {
+                        _chainBeamPool[i].Root.SetActive(false);
                     }
                 }
             }
@@ -1489,6 +1633,493 @@ namespace AshenSanctum
             SpawnDynamicLightFlash(center, MaterialPalette.HealGreenColor, 3.5f, 6.5f, 0.40f, false);
         }
 
+        private void SpawnChainWhipVfx(Vector3 position, Quaternion rotation, float scale)
+        {
+            Vector3 center = ResolveMidHeight(position, 0.92f);
+
+            // Tight snapping magenta-crimson impact ring
+            Quaternion ringRot = rotation * Quaternion.Euler(22f, Random.Range(-30f, 30f), 18f);
+            SpawnPooledRing(
+                center,
+                ringRot,
+                Hdr(MaterialPalette.LustMagentaColor, 2.40f, 0.94f),
+                new Vector3(0.16f * scale, 1f, 0.16f * scale),
+                new Vector3(1.18f * scale, 1f, 1.18f * scale),
+                0.20f,
+                210f,
+                false);
+
+            // Crisp barbed whip-snap crescent arc
+            SpawnPooledSlashArc(
+                center,
+                rotation * Quaternion.Euler(0f, 0f, Random.Range(-28f, 28f)),
+                Hdr(Color.Lerp(MaterialPalette.LustMagentaColor, MaterialPalette.BloodGlowColor, 0.35f), 2.35f, 0.92f),
+                Vector3.one * (0.42f * scale),
+                Vector3.one * (1.16f * scale),
+                0.17f,
+                380f,
+                false);
+
+            // 30 snapping magenta-crimson high-velocity sparks
+            EmitPooledParticles(
+                center,
+                rotation,
+                30,
+                MaterialPalette.LustMagentaColor,
+                MaterialPalette.BloodGlowColor,
+                0.14f,
+                0.32f,
+                4.8f * scale,
+                12.4f * scale,
+                0.12f * scale,
+                0.28f * scale,
+                0.32f * scale,
+                0.22f,
+                false,
+                false,
+                true,
+                true);
+
+            // Vivid magenta dynamic point light flash
+            SpawnDynamicLightFlash(
+                center,
+                MaterialPalette.LustMagentaColor,
+                3.8f,
+                6.6f * Mathf.Max(0.85f, scale),
+                0.22f,
+                false);
+        }
+
+        private void SpawnFrostNovaVfx(Vector3 position, float scale)
+        {
+            Vector3 ground = new Vector3(position.x, 0f, position.z);
+            Vector3 center = ground + Vector3.up * 0.42f;
+            float radius = Mathf.Max(1.3f, scale * 2.45f);
+
+            // Expanding glacier-cyan ice rings + crystalline dome pulse
+            SpawnGroundShockwaveRing(
+                ground,
+                0.22f * scale,
+                radius * 0.92f,
+                0.28f,
+                Hdr(new Color(0.84f, 0.97f, 1.00f, 1f), 2.35f, 0.94f),
+                false);
+            SpawnGroundShockwaveRing(
+                ground,
+                0.32f * scale,
+                radius * 1.28f,
+                0.40f,
+                Hdr(MaterialPalette.FrostIceColor, 2.25f, 0.92f),
+                false);
+            SpawnPooledDome(
+                ground + Vector3.up * 0.10f,
+                Hdr(MaterialPalette.FrostIceColor, 2.15f, 0.78f),
+                new Vector3(0.38f, 0.24f, 0.38f) * scale,
+                new Vector3(radius * 1.25f, radius * 0.65f, radius * 1.25f),
+                0.32f,
+                false);
+
+            // 32 crystalline ice shard sparks bursting radially
+            EmitPooledParticles(
+                center,
+                Quaternion.identity,
+                32,
+                new Color(0.86f, 0.98f, 1.00f, 1f),
+                MaterialPalette.FrostIceColor,
+                0.22f,
+                0.52f,
+                4.2f * scale,
+                11.6f * scale,
+                0.15f * scale,
+                0.36f * scale,
+                0.45f * scale,
+                0.32f,
+                false,
+                false,
+                true,
+                true);
+
+            // Tumbling 3D glacial crystal shards bouncing across the cobblestones
+            SpawnShatterDebris(center + Vector3.up * 0.15f, 6, Mathf.Clamp(scale, 0.85f, 1.55f), DebrisTheme.FrostShards, false);
+
+            // Cool glacier-cyan rune ground decal
+            SpawnGroundDecal(ground, Mathf.Max(2.2f, radius * 1.15f), 2.0f, DecalStyle.FrostRuneBrand);
+
+            // Bright frost dynamic point light flash
+            SpawnDynamicLightFlash(
+                ground + Vector3.up * 1.25f,
+                MaterialPalette.FrostIceColor,
+                5.0f,
+                Mathf.Max(9.0f, radius * 2.9f),
+                0.36f,
+                false);
+        }
+
+        private void SpawnChestBurstVfx(Vector3 position, float scale)
+        {
+            Vector3 ground = new Vector3(position.x, 0f, position.z);
+            Vector3 burstPos = ground + Vector3.up * 0.85f;
+            float s = Mathf.Max(0.85f, scale);
+
+            // Triple celebratory golden shockwaves (unscaled so they shine even if ChestReward UI pauses time!)
+            SpawnGroundShockwaveRing(
+                ground,
+                0.25f * s,
+                3.20f * s,
+                0.46f,
+                Hdr(new Color(1.00f, 0.98f, 0.84f, 1f), 2.45f, 0.95f),
+                true);
+            SpawnGroundShockwaveRing(
+                ground,
+                0.35f * s,
+                4.75f * s,
+                0.68f,
+                Hdr(MaterialPalette.HolyGoldColor, 2.35f, 0.94f),
+                true);
+            SpawnGroundShockwaveRing(
+                ground,
+                0.48f * s,
+                6.20f * s,
+                0.88f,
+                Hdr(MaterialPalette.AntiqueGoldColor, 2.15f, 0.90f),
+                true);
+
+            SpawnPooledDome(
+                ground + Vector3.up * 0.18f,
+                Hdr(MaterialPalette.HolyGoldColor, 2.35f, 0.85f),
+                new Vector3(0.42f, 0.35f, 0.42f) * s,
+                new Vector3(3.40f, 2.30f, 3.40f) * s,
+                0.44f,
+                true);
+
+            // Giant celebratory 65-particle golden-ivory firework fountain!
+            EmitPooledParticles(
+                burstPos,
+                Quaternion.identity,
+                65,
+                new Color(1.00f, 0.98f, 0.82f, 1f),
+                MaterialPalette.HolyGoldColor,
+                0.48f,
+                1.05f,
+                5.2f * s,
+                14.5f * s,
+                0.18f * s,
+                0.46f * s,
+                0.55f * s,
+                0.45f,
+                true,
+                true,
+                true,
+                true);
+
+            // Flying 3D gold treasure crystal shards
+            SpawnShatterDebris(burstPos, 12, Mathf.Clamp(s * 1.15f, 0.9f, 1.65f), DebrisTheme.GoldTreasureShards, true);
+
+            // Blazing 7.0f intensity gold light flash
+            SpawnDynamicLightFlash(
+                ground + Vector3.up * 1.95f,
+                MaterialPalette.HolyGoldColor,
+                7.0f,
+                13.0f * s,
+                0.82f,
+                true);
+        }
+
+        private void SpawnShrineActivateVfx(Vector3 position, float scale)
+        {
+            Vector3 ground = new Vector3(position.x, 0f, position.z);
+            float s = Mathf.Max(0.85f, scale);
+
+            // Towering radiant pillar of teal-gold energy
+            GameObject root = new GameObject("ShrineActivatePillar");
+            root.transform.SetParent(_vfxContainer, false);
+            root.transform.position = new Vector3(ground.x, 0.05f, ground.z);
+
+            Color outerCol = Hdr(MaterialPalette.ShrineTealColor, 2.15f, 0.86f);
+            Color coreCol = Hdr(MaterialPalette.HolyGoldColor, 2.35f, 0.88f);
+
+            Material pillarMat = MaterialPalette.CreateTransparentTexturedMaterial(
+                outerCol,
+                MaterialPalette.GetRadialGlowTexture(),
+                true);
+            pillarMat.renderQueue = 3009;
+
+            ProceduralMeshFactory.CreatePart(
+                "ShrinePillarOuter",
+                PrimitiveType.Cylinder,
+                root.transform,
+                new Vector3(0f, 5.8f, 0f),
+                Vector3.zero,
+                new Vector3(1.65f, 5.8f, 1.65f),
+                pillarMat,
+                false);
+
+            Material innerMat = MaterialPalette.CreateTransparentSolidMaterial(coreCol, true);
+            innerMat.renderQueue = 3010;
+
+            ProceduralMeshFactory.CreatePart(
+                "ShrinePillarCore",
+                PrimitiveType.Cylinder,
+                root.transform,
+                new Vector3(0f, 6.0f, 0f),
+                Vector3.zero,
+                new Vector3(0.62f, 6.0f, 0.62f),
+                innerMat,
+                false);
+
+            TransientDualFadeRunner dual = root.AddComponent<TransientDualFadeRunner>();
+            dual.Init(
+                pillarMat,
+                outerCol,
+                innerMat,
+                coreCol,
+                new Vector3(0.75f * s, 1.0f, 0.75f * s),
+                new Vector3(1.90f * s, 1.25f, 1.90f * s),
+                0.95f,
+                true);
+
+            // Expanding teal & gold shockwaves
+            SpawnGroundShockwaveRing(ground, 0.35f * s, 4.90f * s, 0.78f, Hdr(MaterialPalette.ShrineTealColor, 2.25f, 0.94f), true);
+            SpawnGroundShockwaveRing(ground, 0.25f * s, 3.45f * s, 0.60f, Hdr(MaterialPalette.HolyGoldColor, 2.30f, 0.92f), true);
+
+            // 40 rising spirits ascending skyward
+            EmitPooledParticles(
+                ground + Vector3.up * 0.45f,
+                Quaternion.identity,
+                40,
+                MaterialPalette.ShrineTealColor,
+                MaterialPalette.HolyGoldColor,
+                0.52f,
+                1.02f,
+                4.2f,
+                10.5f,
+                0.18f * s,
+                0.44f * s,
+                1.05f * s,
+                -0.22f,
+                true,
+                true,
+                true,
+                false);
+
+            // Bright shrine activation light flash
+            SpawnDynamicLightFlash(
+                ground + Vector3.up * 1.85f,
+                MaterialPalette.ShrineTealColor,
+                6.0f,
+                11.5f * s,
+                0.78f,
+                true);
+        }
+
+        private void SpawnPortalVortexVfx(Vector3 position, float scale)
+        {
+            Vector3 ground = new Vector3(position.x, 0f, position.z);
+            float s = Mathf.Max(0.85f, scale);
+
+            // Swirling stacked violet-gold upward vortex rings
+            SpawnPooledRing(
+                ground + Vector3.up * 0.32f,
+                Quaternion.identity,
+                Hdr(MaterialPalette.PortalVioletColor, 2.35f, 0.94f),
+                new Vector3(0.45f * s, 1f, 0.45f * s),
+                new Vector3(4.20f * s, 1f, 4.20f * s),
+                0.68f,
+                320f,
+                true);
+            SpawnPooledRing(
+                ground + Vector3.up * 1.35f,
+                Quaternion.Euler(14f, 0f, 10f),
+                Hdr(MaterialPalette.HolyGoldColor, 2.30f, 0.90f),
+                new Vector3(0.35f * s, 1f, 0.35f * s),
+                new Vector3(3.15f * s, 1f, 3.15f * s),
+                0.58f,
+                -360f,
+                true);
+            SpawnPooledRing(
+                ground + Vector3.up * 2.35f,
+                Quaternion.Euler(-14f, 45f, -10f),
+                Hdr(MaterialPalette.PortalVioletColor, 2.25f, 0.88f),
+                new Vector3(0.28f * s, 1f, 0.28f * s),
+                new Vector3(2.40f * s, 1f, 2.40f * s),
+                0.52f,
+                280f,
+                true);
+
+            SpawnPooledDome(
+                ground + Vector3.up * 0.45f,
+                Hdr(MaterialPalette.PortalVioletColor, 2.20f, 0.82f),
+                new Vector3(0.50f, 0.50f, 0.50f) * s,
+                new Vector3(3.20f, 3.60f, 3.20f) * s,
+                0.52f,
+                true);
+
+            // 45 swirling violet-gold arcane embers
+            EmitPooledParticles(
+                ground + Vector3.up * 0.55f,
+                Quaternion.identity,
+                45,
+                MaterialPalette.PortalVioletColor,
+                MaterialPalette.HolyGoldColor,
+                0.45f,
+                0.95f,
+                3.8f,
+                10.2f,
+                0.18f * s,
+                0.44f * s,
+                1.25f * s,
+                -0.25f,
+                true,
+                true,
+                true,
+                true);
+
+            // Violet dimensional light blast
+            SpawnDynamicLightFlash(
+                ground + Vector3.up * 2.0f,
+                MaterialPalette.PortalVioletColor,
+                6.4f,
+                12.5f * s,
+                0.68f,
+                true);
+        }
+
+        private void SpawnWeaponEvolveVfx(Vector3 position, float scale)
+        {
+            Vector3 ground = new Vector3(position.x, 0f, position.z);
+            float s = Mathf.Max(1.0f, scale);
+
+            // Towering 14m MAX EVOLUTION Ascension Beam
+            GameObject root = new GameObject("WeaponEvolveAscensionBeam");
+            root.transform.SetParent(_vfxContainer, false);
+            root.transform.position = new Vector3(ground.x, 0.05f, ground.z);
+
+            Color outerCol = Hdr(MaterialPalette.HolyGoldColor, 2.40f, 0.92f);
+            Color coreCol = Hdr(MaterialPalette.BloodGlowColor, 2.45f, 0.90f);
+
+            Material outerMat = MaterialPalette.CreateTransparentTexturedMaterial(
+                outerCol,
+                MaterialPalette.GetRadialGlowTexture(),
+                true);
+            outerMat.renderQueue = 3009;
+
+            ProceduralMeshFactory.CreatePart(
+                "EvolveBeamOuter",
+                PrimitiveType.Cylinder,
+                root.transform,
+                new Vector3(0f, 7.0f, 0f),
+                Vector3.zero,
+                new Vector3(2.15f, 7.0f, 2.15f),
+                outerMat,
+                false);
+
+            Material coreMat = MaterialPalette.CreateTransparentSolidMaterial(coreCol, true);
+            coreMat.renderQueue = 3010;
+
+            ProceduralMeshFactory.CreatePart(
+                "EvolveBeamCore",
+                PrimitiveType.Cylinder,
+                root.transform,
+                new Vector3(0f, 7.2f, 0f),
+                Vector3.zero,
+                new Vector3(0.86f, 7.2f, 0.86f),
+                coreMat,
+                false);
+
+            TransientDualFadeRunner dual = root.AddComponent<TransientDualFadeRunner>();
+            dual.Init(
+                outerMat,
+                outerCol,
+                coreMat,
+                coreCol,
+                new Vector3(0.85f * s, 1.0f, 0.85f * s),
+                new Vector3(2.35f * s, 1.15f, 2.35f * s),
+                1.18f,
+                true);
+
+            // Triple nested golden-crimson shockwaves expanding 1.0m -> 9.0m!
+            SpawnGroundShockwaveRing(
+                ground,
+                1.0f,
+                5.6f,
+                0.56f,
+                Hdr(new Color(1.00f, 0.97f, 0.80f, 1f), 2.55f, 0.96f),
+                true);
+            SpawnGroundShockwaveRing(
+                ground,
+                1.0f,
+                7.4f,
+                0.80f,
+                Hdr(MaterialPalette.HolyGoldColor, 2.45f, 0.95f),
+                true);
+            SpawnGroundShockwaveRing(
+                ground,
+                1.0f,
+                9.0f,
+                1.06f,
+                Hdr(MaterialPalette.BloodGlowColor, 2.35f, 0.94f),
+                true);
+
+            SpawnPooledDome(
+                ground + Vector3.up * 0.25f,
+                Hdr(new Color(1.0f, 0.65f, 0.24f, 1f), 2.45f, 0.88f),
+                new Vector3(0.85f, 0.65f, 0.85f),
+                new Vector3(5.20f, 3.60f, 5.20f),
+                0.56f,
+                true);
+
+            // 75 spiraling HDR sparks (45 ascending golden-crimson pillar sparks + 30 wide radial flare sparks)
+            EmitPooledParticles(
+                ground + Vector3.up * 0.50f,
+                Quaternion.identity,
+                45,
+                MaterialPalette.HolyGoldColor,
+                MaterialPalette.BloodGlowColor,
+                0.55f,
+                1.15f,
+                6.0f,
+                15.0f,
+                0.22f,
+                0.52f,
+                1.15f,
+                -0.25f,
+                true,
+                true,
+                true,
+                true);
+
+            EmitPooledParticles(
+                ground + Vector3.up * 1.10f,
+                Quaternion.identity,
+                30,
+                new Color(1.00f, 0.96f, 0.72f, 1f),
+                MaterialPalette.BloodGlowColor,
+                0.35f,
+                0.78f,
+                7.5f,
+                18.5f,
+                0.18f,
+                0.44f,
+                0.65f,
+                0.18f,
+                true,
+                false,
+                true,
+                true);
+
+            // Flying 3D golden-crimson evolution shards
+            SpawnShatterDebris(ground + Vector3.up * 1.0f, 10, 1.35f, DebrisTheme.EvolutionCrystalShards, true);
+
+            // Blazing 8.0f intensity light flash
+            SpawnDynamicLightFlash(
+                ground + Vector3.up * 2.25f,
+                new Color(1.00f, 0.74f, 0.26f, 1f),
+                8.0f,
+                16.0f * s,
+                1.05f,
+                true);
+        }
+
         private void SpawnGroundShockwaveRing(Vector3 position, float startRadius, float endRadius, float duration, Color color, bool unscaledTime)
         {
             SpawnPooledRing(
@@ -1506,7 +2137,7 @@ namespace AshenSanctum
         // POOLED SUBSYSTEM SPAWNERS (100% ZERO RUNTIME GC ALLOCATIONS)
         // =====================================================================
 
-        private void SpawnShatterDebris(Vector3 origin, int count, float scale, DebrisTheme theme)
+        private void SpawnShatterDebris(Vector3 origin, int count, float scale, DebrisTheme theme, bool unscaled = false)
         {
             if (_debrisPool == null || _debrisPool.Length == 0 || count <= 0)
             {
@@ -1534,6 +2165,7 @@ namespace AshenSanctum
 
                 PooledDebrisSlot slot = _debrisPool[chosenIdx];
                 slot.Active = true;
+                slot.Unscaled = unscaled;
                 slot.Elapsed = 0f;
                 slot.Duration = Random.Range(0.75f, 1.30f);
 
@@ -1646,6 +2278,24 @@ namespace AshenSanctum
                         ? new Vector3(0.70f, 1.05f, 0.70f) * s
                         : new Vector3(0.13f, 0.16f, 0.11f) * s;
                     break;
+
+                case DebrisTheme.FrostShards:
+                    slot.Filter.sharedMesh = (pick == 2) ? _cachedSplinterConeMesh : _cachedCrystalMesh;
+                    slot.Renderer.sharedMaterial = (pick == 0) ? MaterialPalette.FrostIceGlow : MaterialPalette.SoulCyanGlow;
+                    slot.BaseScale = new Vector3(0.78f, Random.Range(0.95f, 1.45f), 0.78f) * s;
+                    break;
+
+                case DebrisTheme.GoldTreasureShards:
+                    slot.Filter.sharedMesh = _cachedCrystalMesh;
+                    slot.Renderer.sharedMaterial = (pick == 0) ? MaterialPalette.HolyGoldGlow : MaterialPalette.GoldChestTrim;
+                    slot.BaseScale = new Vector3(0.82f, Random.Range(0.95f, 1.40f), 0.82f) * s;
+                    break;
+
+                case DebrisTheme.EvolutionCrystalShards:
+                    slot.Filter.sharedMesh = (pick == 2) ? _cachedSplinterConeMesh : _cachedCrystalMesh;
+                    slot.Renderer.sharedMaterial = (pick == 1) ? MaterialPalette.BloodGlow : MaterialPalette.HolyGoldGlow;
+                    slot.BaseScale = new Vector3(0.90f, Random.Range(1.05f, 1.55f), 0.90f) * s;
+                    break;
             }
         }
 
@@ -1717,6 +2367,13 @@ namespace AshenSanctum
                     slot.GlowMat.mainTexture = MaterialPalette.GetSanctumFloorDecalTexture();
                     slot.StainColor = new Color(0.18f, 0.015f, 0.05f, 0.86f);
                     slot.GlowColor = Hdr(new Color(1.0f, 0.16f, 0.36f, 1f), 2.10f, 0.90f);
+                    break;
+
+                case DecalStyle.FrostRuneBrand:
+                    slot.StainMat.mainTexture = MaterialPalette.GetRadialGlowTexture();
+                    slot.GlowMat.mainTexture = MaterialPalette.GetRuneRingTexture();
+                    slot.StainColor = new Color(0.06f, 0.14f, 0.24f, 0.74f);
+                    slot.GlowColor = Hdr(MaterialPalette.FrostIceColor, 1.95f, 0.86f);
                     break;
             }
 
@@ -1973,7 +2630,7 @@ namespace AshenSanctum
             }
         }
 
-        private void UpdatePooledDebris(float dt)
+        private void UpdatePooledDebris(float dt, float unscaledDt)
         {
             if (_debrisPool == null) return;
 
@@ -1982,7 +2639,10 @@ namespace AshenSanctum
                 if (!_debrisPool[i].Active) continue;
 
                 PooledDebrisSlot slot = _debrisPool[i];
-                slot.Elapsed += dt;
+                float step = slot.Unscaled ? unscaledDt : dt;
+                if (step <= 0f) continue;
+
+                slot.Elapsed += step;
                 if (slot.Elapsed >= slot.Duration)
                 {
                     slot.Active = false;
@@ -1991,8 +2651,8 @@ namespace AshenSanctum
                     continue;
                 }
 
-                slot.Velocity.y += DebrisGravity * dt;
-                slot.Position += slot.Velocity * dt;
+                slot.Velocity.y += DebrisGravity * step;
+                slot.Position += slot.Velocity * step;
 
                 if (slot.Position.y <= DebrisGroundY && slot.Velocity.y < 0f)
                 {
@@ -2004,7 +2664,7 @@ namespace AshenSanctum
                 }
 
                 slot.Trans.position = slot.Position;
-                slot.Trans.Rotate(slot.AngularVelocity * dt, Space.Self);
+                slot.Trans.Rotate(slot.AngularVelocity * step, Space.Self);
 
                 float t = slot.Elapsed / slot.Duration;
                 if (t > 0.62f)
@@ -2212,6 +2872,56 @@ namespace AshenSanctum
             }
         }
 
+        private void UpdatePooledChainBeams(float dt)
+        {
+            if (_chainBeamPool == null) return;
+
+            for (int i = 0; i < _chainBeamPool.Length; i++)
+            {
+                if (!_chainBeamPool[i].Active) continue;
+
+                PooledChainBeamSlot slot = _chainBeamPool[i];
+                slot.Elapsed += dt;
+                if (slot.Elapsed >= slot.Duration)
+                {
+                    slot.Active = false;
+                    slot.Root.SetActive(false);
+                    _chainBeamPool[i] = slot;
+                    continue;
+                }
+
+                float t = Mathf.Clamp01(slot.Elapsed / slot.Duration);
+                float inv = 1f - t;
+                float fade = inv * inv;
+
+                if (slot.Elapsed >= slot.NextJitterTime && t < 0.74f)
+                {
+                    slot.NextJitterTime = slot.Elapsed + 0.048f;
+                    int len = slot.BasePts.Length;
+                    for (int k = 1; k < len - 1; k++)
+                    {
+                        slot.WorkPts[k] = slot.BasePts[k] + new Vector3(
+                            Random.Range(-0.16f, 0.16f),
+                            Random.Range(-0.12f, 0.12f),
+                            Random.Range(-0.16f, 0.16f));
+                    }
+                    slot.CoreLine.SetPositions(slot.WorkPts);
+                    slot.AuraLine.SetPositions(slot.WorkPts);
+                }
+
+                slot.CoreLine.startWidth = slot.CoreWidth * inv;
+                slot.CoreLine.endWidth = slot.CoreWidth * 0.78f * inv;
+                slot.AuraLine.startWidth = slot.AuraWidth * inv;
+                slot.AuraLine.endWidth = slot.AuraWidth * 0.78f * inv;
+
+                Color coreCol = Color.Lerp(slot.BaseColor, Color.white, 0.65f);
+                MaterialPalette.SetTransparentMaterialColor(slot.CoreMat, Hdr(coreCol, 2.55f, fade), true);
+                MaterialPalette.SetTransparentMaterialColor(slot.AuraMat, Hdr(slot.BaseColor, 2.30f, fade * 0.92f), true);
+
+                _chainBeamPool[i] = slot;
+            }
+        }
+
         private static void DeactivateMeshFxPool(PooledMeshFxSlot[] pool)
         {
             if (pool == null) return;
@@ -2353,6 +3063,13 @@ namespace AshenSanctum
                 _boltPool[i] = CreatePooledBoltSlot(i);
             }
             _boltCursor = 0;
+
+            _chainBeamPool = new PooledChainBeamSlot[ChainBeamPoolSize];
+            for (int i = 0; i < ChainBeamPoolSize; i++)
+            {
+                _chainBeamPool[i] = CreatePooledChainBeamSlot(i);
+            }
+            _chainBeamCursor = 0;
 
             _containersReady = true;
         }
@@ -2694,6 +3411,39 @@ namespace AshenSanctum
             return slot;
         }
 
+        private PooledChainBeamSlot CreatePooledChainBeamSlot(int index)
+        {
+            GameObject root = new GameObject("PooledChainBeam_" + index);
+            root.transform.SetParent(_poolContainer, false);
+
+            Material coreMat = MaterialPalette.CreateTransparentSolidMaterial(
+                Hdr(Color.white, 2.5f, 1.0f),
+                true);
+            coreMat.renderQueue = 3013;
+
+            Material auraMat = MaterialPalette.CreateTransparentSolidMaterial(
+                Hdr(MaterialPalette.LustMagentaColor, 2.3f, 0.92f),
+                true);
+            auraMat.renderQueue = 3012;
+
+            const int beamVerts = 10;
+
+            PooledChainBeamSlot slot = new PooledChainBeamSlot();
+            slot.Root = root;
+            slot.CoreMat = coreMat;
+            slot.AuraMat = auraMat;
+            slot.CoreWidth = 0.14f;
+            slot.AuraWidth = 0.42f;
+            slot.BasePts = new Vector3[beamVerts];
+            slot.WorkPts = new Vector3[beamVerts];
+            slot.CoreLine = CreatePreallocatedBoltLine(root.transform, "ChainCore", beamVerts, slot.CoreWidth, slot.CoreWidth * 0.78f, coreMat);
+            slot.AuraLine = CreatePreallocatedBoltLine(root.transform, "ChainAura", beamVerts, slot.AuraWidth, slot.AuraWidth * 0.78f, auraMat);
+
+            root.SetActive(false);
+            slot.Active = false;
+            return slot;
+        }
+
         private static LineRenderer CreatePreallocatedBoltLine(Transform parent, string name, int vertexCount, float startWidth, float endWidth, Material mat)
         {
             GameObject go = new GameObject(name);
@@ -2837,6 +3587,15 @@ namespace AshenSanctum
                 {
                     if (_boltPool[i].CoreMat != null) Destroy(_boltPool[i].CoreMat);
                     if (_boltPool[i].AuraMat != null) Destroy(_boltPool[i].AuraMat);
+                }
+            }
+
+            if (_chainBeamPool != null)
+            {
+                for (int i = 0; i < _chainBeamPool.Length; i++)
+                {
+                    if (_chainBeamPool[i].CoreMat != null) Destroy(_chainBeamPool[i].CoreMat);
+                    if (_chainBeamPool[i].AuraMat != null) Destroy(_chainBeamPool[i].AuraMat);
                 }
             }
         }

@@ -58,6 +58,9 @@ namespace AshenSanctum
             // 3. Initialize shared procedural materials & textures
             MaterialPalette.Initialize();
 
+            // 3b. Initialize persistent Meta Progression (Banked Silver & 7 Deadly Sins Heroes)
+            MetaProgressionManager.Initialize();
+
             // 4. Ensure Main Camera, AudioListener, IsometricCamera & GothicPostProcessing exist
             Camera mainCam = EnsureMainCamera();
             EnsureAudioListener(mainCam.gameObject);
@@ -98,7 +101,7 @@ namespace AshenSanctum
             GameObject combatJuiceObj = new GameObject("CombatJuiceManager");
             combatJuiceObj.AddComponent<CombatJuiceManager>();
 
-            // 9. Spawn & initialize Player (Ashen Warden) at courtyard center
+            // 9. Spawn & initialize Player (Selected Sin Champion) at courtyard center
             GameObject playerObj = new GameObject("Player");
             playerObj.transform.position = Vector3.zero;
             playerObj.transform.rotation = Quaternion.identity;
@@ -114,6 +117,11 @@ namespace AshenSanctum
             GameObject waveObj = new GameObject("WaveDirector");
             WaveDirector waveDirector = waveObj.AddComponent<WaveDirector>();
             waveDirector.Initialize();
+
+            // 11b. Initialize World Arena Interactables (Shrines, Treasure Chests, Boss Portals)
+            GameObject interactableObj = new GameObject("ArenaInteractableManager");
+            ArenaInteractableManager interactableManager = interactableObj.AddComponent<ArenaInteractableManager>();
+            interactableManager.Initialize();
 
             // 12. Initialize Level-Up Upgrade System
             GameObject upgradeObj = new GameObject("UpgradeSystem");

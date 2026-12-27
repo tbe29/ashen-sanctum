@@ -23,7 +23,7 @@ namespace AshenSanctum
         // Combat, Kills & Run Progress
         public static event Action<EnemyType, Vector3, bool> OnEnemyKilled;           // type, worldPos, isBoss
         public static event Action<int> OnKillCountChanged;                           // totalKills
-        public static event Action<float, float> OnRunTimerUpdated;                   // elapsedSec, targetSec (300f)
+        public static event Action<float, float> OnRunTimerUpdated;                   // elapsedSec, targetSec
 
         // Boss Telemetry & Banners
         public static event Action<string, float, float> OnBossSpawned;               // bossName, currentHp, maxHp
@@ -41,11 +41,23 @@ namespace AshenSanctum
         public static event Action<float, float> OnCameraShake;                       // intensity, duration
 
         // Sprint 3 Overdrive: Weather, Storm Flash, Hitstop, FOV Punch & Kill Streaks
-        public static event Action<int> OnWaveChanged;                                // waveIndex (1..5)
+        public static event Action<int> OnWaveChanged;                                // waveIndex (1..5+)
         public static event Action<float, Color> OnArenaLightningFlash;               // intensity01, flashColor
         public static event Action<float> OnHitstopRequested;                         // durationSec
         public static event Action<float, float> OnCameraFovPunch;                    // deltaFovDegrees, durationSec
         public static event Action<int, string> OnKillStreakUpdated;                  // streakCount, tierTitle
+
+        // Sprint 4 v0.3.0: 7 Deadly Sins, 3 Stages + Endless, Megabonk Shrines, Chests & Evolutions
+        public static event Action<int, string, bool> OnStageChanged;                 // stageNumber, stageName, isEndless
+        public static event Action<int, int> OnSilverChanged;                         // totalBankedSilver, runSilver
+        public static event Action<float, int> OnDifficultyChanged;                   // difficultyMult, greedStacks
+        public static event Action<ShrineType, List<UpgradeOption>> OnShrineOffered;  // shrineType, 3 options
+        public static event Action<RareCoreType, string, string, Color> OnChestRewarded; // coreType, title, desc, accent
+        public static event Action<WeaponType, string> OnWeaponEvolved;               // weaponType, evolvedName
+        public static event Action<Vector3, int, bool> OnStagePortalReady;            // worldPos, nextStageNum, offersEndless
+        public static event Action<SinHeroType> OnHeroSelected;                       // selected hero
+        public static event Action<string, float, Color> OnInteractableProgress;      // label (empty hides), progress01, accent
+        public static event Action OnRareCoresChanged;
 
         // Safe Raise Helpers
         public static void RaiseGameStateChanged(GameState state) { OnGameStateChanged?.Invoke(state); }
@@ -75,6 +87,16 @@ namespace AshenSanctum
         public static void RaiseHitstopRequested(float durationSec) { OnHitstopRequested?.Invoke(durationSec); }
         public static void RaiseCameraFovPunch(float deltaFovDegrees, float durationSec) { OnCameraFovPunch?.Invoke(deltaFovDegrees, durationSec); }
         public static void RaiseKillStreakUpdated(int streakCount, string tierTitle) { OnKillStreakUpdated?.Invoke(streakCount, tierTitle); }
+        public static void RaiseStageChanged(int stageNumber, string stageName, bool isEndless) { OnStageChanged?.Invoke(stageNumber, stageName, isEndless); }
+        public static void RaiseSilverChanged(int totalBankedSilver, int runSilver) { OnSilverChanged?.Invoke(totalBankedSilver, runSilver); }
+        public static void RaiseDifficultyChanged(float difficultyMult, int greedStacks) { OnDifficultyChanged?.Invoke(difficultyMult, greedStacks); }
+        public static void RaiseShrineOffered(ShrineType shrineType, List<UpgradeOption> options) { OnShrineOffered?.Invoke(shrineType, options); }
+        public static void RaiseChestRewarded(RareCoreType coreType, string title, string desc, Color accent) { OnChestRewarded?.Invoke(coreType, title, desc, accent); }
+        public static void RaiseWeaponEvolved(WeaponType weaponType, string evolvedName) { OnWeaponEvolved?.Invoke(weaponType, evolvedName); }
+        public static void RaiseStagePortalReady(Vector3 worldPos, int nextStageNum, bool offersEndless) { OnStagePortalReady?.Invoke(worldPos, nextStageNum, offersEndless); }
+        public static void RaiseHeroSelected(SinHeroType hero) { OnHeroSelected?.Invoke(hero); }
+        public static void RaiseInteractableProgress(string label, float progress01, Color accent) { OnInteractableProgress?.Invoke(label, progress01, accent); }
+        public static void RaiseRareCoresChanged() { OnRareCoresChanged?.Invoke(); }
 
         public static void ClearAll()
         {
@@ -105,6 +127,16 @@ namespace AshenSanctum
             OnHitstopRequested = null;
             OnCameraFovPunch = null;
             OnKillStreakUpdated = null;
+            OnStageChanged = null;
+            OnSilverChanged = null;
+            OnDifficultyChanged = null;
+            OnShrineOffered = null;
+            OnChestRewarded = null;
+            OnWeaponEvolved = null;
+            OnStagePortalReady = null;
+            OnHeroSelected = null;
+            OnInteractableProgress = null;
+            OnRareCoresChanged = null;
         }
     }
 }

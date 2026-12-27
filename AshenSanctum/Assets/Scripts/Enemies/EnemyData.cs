@@ -120,15 +120,51 @@ namespace AshenSanctum
                     {
                         Type = EnemyType.BossMalakor,
                         DisplayName = "LORD MALAKOR, THE ASHEN ARCHON",
-                        BaseHp = 3200f,
-                        MoveSpeed = 3.4f,
+                        BaseHp = 3400f,
+                        MoveSpeed = 3.6f,
                         ContactDamage = 24f,
                         CollisionRadius = 1.35f,
                         KnockbackResistance = 1.0f,
                         ExpValue = 0,
                         ExpGemTier = 2,
-                        AttackRange = 14f,
-                        AttackCooldown = 5.5f,
+                        AttackRange = 15f,
+                        AttackCooldown = 4.8f,
+                        IsRanged = true,
+                        IsBoss = true
+                    };
+
+                case EnemyType.BossVaelor:
+                    return new EnemyArchetypeConfig
+                    {
+                        Type = EnemyType.BossVaelor,
+                        DisplayName = "ARCHON VAELOR, WARDEN OF ASH",
+                        BaseHp = 5800f,
+                        MoveSpeed = 3.9f,
+                        ContactDamage = 28f,
+                        CollisionRadius = 1.45f,
+                        KnockbackResistance = 1.0f,
+                        ExpValue = 0,
+                        ExpGemTier = 2,
+                        AttackRange = 16f,
+                        AttackCooldown = 4.4f,
+                        IsRanged = true,
+                        IsBoss = true
+                    };
+
+                case EnemyType.BossEclipse:
+                    return new EnemyArchetypeConfig
+                    {
+                        Type = EnemyType.BossEclipse,
+                        DisplayName = "ECLIPSE SOVEREIGN, LORD OF THE SEVEN",
+                        BaseHp = 9500f,
+                        MoveSpeed = 4.3f,
+                        ContactDamage = 34f,
+                        CollisionRadius = 1.55f,
+                        KnockbackResistance = 1.0f,
+                        ExpValue = 0,
+                        ExpGemTier = 2,
+                        AttackRange = 17f,
+                        AttackCooldown = 3.8f,
                         IsRanged = true,
                         IsBoss = true
                     };

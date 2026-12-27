@@ -1,3 +1,5 @@
+using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -13,8 +15,9 @@ namespace AshenSanctum
         public int CurrentWaveIndex { get; private set; }
         public string CurrentWaveName { get; private set; }
 
-        private const int MaxActiveGems = 140;
-        private const string BossDisplayName = "LORD MALAKOR, THE ASHEN ARCHON";
+        private const int MaxActiveGems = 160;
+        private const float EliteSpawnIntervalNormal = 32f;
+        private const float EliteSpawnIntervalEndless = 24f;
 
         private Transform _enemiesContainer;
         private Transform _gemsContainer;
@@ -22,10 +25,16 @@ namespace AshenSanctum
         private readonly List<EnemyController> _activeEnemies = new List<EnemyController>();
         private readonly List<ExpGem> _activeGems = new List<ExpGem>();
 
+        private int _currentStage = 1;
+        private bool _isEndless;
+        private int _stageGeneration;
+
         private float _spawnTimer;
+        private float _eliteSpawnTimer;
         private bool _bossSpawned;
-        private bool _ghoulSurgeTriggered;
+        private bool _surgeTriggered;
         private bool _openingPackSpawned;
+        private Coroutine _vacuumCoroutine;
 
         private void Awake()
         {
@@ -50,6 +59,7 @@ namespace AshenSanctum
         private void OnDestroy()
         {
             GameEvents.OnRunStarted -= HandleRunStarted;
+            StopVacuumCoroutineIfRunning();
             if (Instance == this)
             {
                 Instance = null;
@@ -63,20 +73,36 @@ namespace AshenSanctum
 
         public void Initialize()
         {
-            GameObject enemiesGo = new GameObject("ActiveEnemies");
-            enemiesGo.transform.SetParent(transform, false);
-            _enemiesContainer = enemiesGo.transform;
+            if (_enemiesContainer == null)
+            {
+                GameObject enemiesGo = new GameObject("ActiveEnemies");
+                enemiesGo.transform.SetParent(transform, false);
+                _enemiesContainer = enemiesGo.transform;
+            }
 
-            GameObject gemsGo = new GameObject("ActiveExpGems");
-            gemsGo.transform.SetParent(transform, false);
-            _gemsContainer = gemsGo.transform;
+            if (_gemsContainer == null)
+            {
+                GameObject gemsGo = new GameObject("ActiveExpGems");
+                gemsGo.transform.SetParent(transform, false);
+                _gemsContainer = gemsGo.transform;
+            }
 
+            _currentStage = 1;
+            _isEndless = false;
             CurrentWaveIndex = 1;
-            CurrentWaveName = "The Stirring Crypt";
+            CurrentWaveName = GetWaveNameForStage(1, false, 1);
         }
 
         public void ResetForNewRun()
         {
+            ResetForNextStage(1, false);
+        }
+
+        public void ResetForNextStage(int stageNumber, bool isEndless)
+        {
+            _stageGeneration++;
+            StopVacuumCoroutineIfRunning();
+
             List<EnemyController> enemiesCopy = new List<EnemyController>(_activeEnemies);
             _activeEnemies.Clear();
             for (int i = 0; i < enemiesCopy.Count; i++)
@@ -100,14 +126,102 @@ namespace AshenSanctum
             }
 
             ActiveBoss = null;
-            CurrentWaveIndex = 1;
-            CurrentWaveName = "The Stirring Crypt";
-            _spawnTimer = 0.4f;
+            _currentStage = Mathf.Max(1, stageNumber);
+            _isEndless = isEndless;
+
+            CurrentWaveIndex = _isEndless ? 2 : 1;
+            CurrentWaveName = GetWaveNameForStage(_currentStage, _isEndless, CurrentWaveIndex);
+            _spawnTimer = 0.45f;
+            _eliteSpawnTimer = _isEndless ? EliteSpawnIntervalEndless : EliteSpawnIntervalNormal;
             _bossSpawned = false;
-            _ghoulSurgeTriggered = false;
+            _surgeTriggered = false;
             _openingPackSpawned = false;
 
-            GameEvents.RaiseWaveChanged(1);
+            GameEvents.RaiseWaveChanged(CurrentWaveIndex);
+        }
+
+        public void VacuumAllExpGems()
+        {
+            if (_activeGems.Count == 0)
+            {
+                return;
+            }
+
+            StopVacuumCoroutineIfRunning();
+            _vacuumCoroutine = StartCoroutine(VacuumAllGemsRoutine(_stageGeneration));
+        }
+
+        public void SpawnChallengeSquad(Vector3 aroundPos, Action onSquadCleared)
+        {
+            int capturedGen = _stageGeneration;
+
+            EnemyType[] squadTypes = GetChallengeSquadTypes(_currentStage);
+            int totalCount = squadTypes.Length;
+            int remaining = totalCount;
+
+            float stageHp = GetStageHpScale(_currentStage);
+            float stageDmg = GetStageDmgScale(_currentStage);
+            float stageSpd = GetStageSpeedScale(_currentStage);
+            float diffMult = GetDifficultyMultiplier();
+
+            float hpMult = stageHp * diffMult * 0.92f;
+            float dmgMult = stageDmg * Mathf.Lerp(1f, diffMult, 0.70f);
+
+            float angleOffset = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+
+            for (int i = 0; i < totalCount; i++)
+            {
+                float sectorAngle = angleOffset + i * (Mathf.PI * 2f / totalCount);
+                Vector3 desiredPos = aroundPos + new Vector3(Mathf.Cos(sectorAngle) * 6.5f, 0f, Mathf.Sin(sectorAngle) * 6.5f);
+                Vector3 spawnPos = SanitizeAroundPos(desiredPos, aroundPos, 5.0f, 8.5f, 1.0f);
+
+                EnemyController elite = SpawnEnemyAtPosition(squadTypes[i], spawnPos, hpMult, dmgMult, stageSpd);
+                if (elite != null)
+                {
+                    elite.PromoteToElite(delegate
+                    {
+                        if (this == null || _stageGeneration != capturedGen)
+                        {
+                            return;
+                        }
+
+                        remaining--;
+                        if (remaining <= 0 && onSquadCleared != null)
+                        {
+                            onSquadCleared();
+                        }
+                    });
+
+                    GameEvents.RaiseSpawnVfx(VfxType.LightningStrike, spawnPos, Quaternion.identity, 1.8f);
+                }
+                else
+                {
+                    remaining--;
+                }
+            }
+
+            if (remaining <= 0 && onSquadCleared != null)
+            {
+                onSquadCleared();
+            }
+        }
+
+        public EnemyController SpawnBossMinion(EnemyType type, Vector3 aroundPos, float hpScale = 1f, float dmgScale = 1f)
+        {
+            float stageHp = GetStageHpScale(_currentStage);
+            float stageDmg = GetStageDmgScale(_currentStage);
+            float stageSpd = GetStageSpeedScale(_currentStage);
+            float diffMult = GetDifficultyMultiplier();
+
+            return SpawnEnemyNearPlayer(
+                type,
+                aroundPos,
+                stageHp * diffMult * hpScale,
+                stageDmg * Mathf.Lerp(1f, diffMult, 0.70f) * dmgScale,
+                stageSpd,
+                3.5f,
+                7.0f
+            );
         }
 
         public EnemyController FindNearestEnemy(Vector3 fromPos, float maxRange = float.MaxValue)
@@ -165,7 +279,7 @@ namespace AshenSanctum
             {
                 return null;
             }
-            return candidates[Random.Range(0, candidates.Count)];
+            return candidates[UnityEngine.Random.Range(0, candidates.Count)];
         }
 
         public void SpawnExpGem(Vector3 position, int expValue, int gemTier)
@@ -173,6 +287,13 @@ namespace AshenSanctum
             if (expValue <= 0)
             {
                 return;
+            }
+
+            // Honor Greed Shrine +15% EXP per stack cleanly
+            if (GameManager.Instance != null && GameManager.Instance.GreedStacks > 0)
+            {
+                float greedExpMult = GameManager.Instance.GreedExpMultiplier;
+                expValue = Mathf.Max(expValue + 1, Mathf.RoundToInt(expValue * greedExpMult));
             }
 
             if (_activeGems.Count >= MaxActiveGems)
@@ -219,7 +340,8 @@ namespace AshenSanctum
                 return;
             }
 
-            float elapsed = GameManager.Instance.ElapsedRunTime;
+            float stageElapsed = GameManager.Instance.StageElapsedTime;
+            float dt = Time.deltaTime;
 
             if (!_openingPackSpawned)
             {
@@ -227,7 +349,7 @@ namespace AshenSanctum
                 SpawnOpeningPack(player.transform.position);
             }
 
-            UpdateWaveProgression(elapsed, player.transform.position);
+            UpdateWaveProgression(stageElapsed, player.transform.position);
 
             if (GameManager.Instance.IsBossDefeated)
             {
@@ -236,62 +358,117 @@ namespace AshenSanctum
 
             int maxAllowed;
             float spawnInterval;
-            float hpMult;
-            float dmgMult;
-            GetCurrentWaveParameters(CurrentWaveIndex, out maxAllowed, out spawnInterval, out hpMult, out dmgMult);
+            float waveHpMult;
+            float waveDmgMult;
+            GetCurrentWaveParameters(CurrentWaveIndex, out maxAllowed, out spawnInterval, out waveHpMult, out waveDmgMult);
+
+            float stageHp = GetStageHpScale(_currentStage);
+            float stageDmg = GetStageDmgScale(_currentStage);
+            float stageSpd = GetStageSpeedScale(_currentStage);
+            float diffMult = GetDifficultyMultiplier();
+
+            float finalHpMult = waveHpMult * stageHp * diffMult;
+            float finalDmgMult = waveDmgMult * stageDmg * Mathf.Lerp(1f, diffMult, 0.70f);
+
+            // Slightly faster spawns & higher cap in later stages / Endless
+            int stageCapBonus = Mathf.Min(26, (_currentStage - 1) * 6);
+            int effectiveMax = maxAllowed + stageCapBonus;
+            float effectiveInterval = Mathf.Max(0.32f, spawnInterval / (1f + 0.08f * (_currentStage - 1)));
 
             int nonBossCount = ActiveBoss != null ? Mathf.Max(0, _activeEnemies.Count - 1) : _activeEnemies.Count;
 
-            _spawnTimer -= Time.deltaTime;
+            _spawnTimer -= dt;
             if (_spawnTimer <= 0f)
             {
-                _spawnTimer = spawnInterval;
-                if (nonBossCount < maxAllowed)
+                _spawnTimer = effectiveInterval;
+                if (nonBossCount < effectiveMax)
                 {
-                    EnemyType enemyType = RollEnemyTypeForWave(CurrentWaveIndex);
-                    SpawnEnemyNearPlayer(enemyType, player.transform.position, hpMult, dmgMult, 1f, 12.5f, 18.5f);
+                    EnemyType enemyType = RollEnemyTypeForWave(CurrentWaveIndex, _currentStage);
+                    SpawnEnemyNearPlayer(enemyType, player.transform.position, finalHpMult, finalDmgMult, stageSpd, 13.0f, 20.5f);
+                }
+            }
+
+            // Spawn occasional gilded Elite Champions every 32s (24s in Endless) for mid-stage Treasure Chest drops!
+            if (!_bossSpawned)
+            {
+                _eliteSpawnTimer -= dt;
+                if (_eliteSpawnTimer <= 0f)
+                {
+                    _eliteSpawnTimer = _isEndless ? EliteSpawnIntervalEndless : EliteSpawnIntervalNormal;
+                    SpawnRoamingEliteChampion(player.transform.position, finalHpMult, finalDmgMult, stageSpd);
                 }
             }
         }
 
         private void SpawnOpeningPack(Vector3 playerPos)
         {
-            for (int i = 0; i < 3; i++)
+            float stageHp = GetStageHpScale(_currentStage);
+            float stageDmg = GetStageDmgScale(_currentStage);
+            float stageSpd = GetStageSpeedScale(_currentStage);
+            float diffMult = GetDifficultyMultiplier();
+
+            int count = _currentStage >= 3 ? 5 : 4;
+            for (int i = 0; i < count; i++)
             {
-                SpawnEnemyNearPlayer(EnemyType.SkeletonThrall, playerPos, 1f, 1f, 1f, 9.5f, 12.5f);
+                EnemyType openType = _currentStage >= 2 && (i % 2 == 1)
+                    ? EnemyType.CryptGhoul
+                    : EnemyType.SkeletonThrall;
+                SpawnEnemyNearPlayer(
+                    openType,
+                    playerPos,
+                    stageHp * diffMult,
+                    stageDmg * Mathf.Lerp(1f, diffMult, 0.70f),
+                    stageSpd,
+                    10.0f,
+                    14.5f
+                );
             }
         }
 
-        private void UpdateWaveProgression(float elapsed, Vector3 playerPos)
+        private void SpawnRoamingEliteChampion(Vector3 playerPos, float hpMult, float dmgMult, float speedMult)
         {
-            int newWave;
-            string newName;
+            EnemyType eliteType = RollEliteTypeForStage(_currentStage, CurrentWaveIndex);
+            EnemyController elite = SpawnEnemyNearPlayer(
+                eliteType,
+                playerPos,
+                hpMult,
+                dmgMult,
+                speedMult,
+                14.0f,
+                19.5f
+            );
 
-            if (elapsed < 55f)
+            if (elite != null)
             {
-                newWave = 1;
-                newName = "The Stirring Crypt";
+                elite.PromoteToElite(null);
+                GameEvents.RaiseArenaLightningFlash(0.60f, MaterialPalette.HolyGoldColor);
+                GameEvents.RaisePlaySfx(SfxType.WaveThunder, 0.85f);
+                GameEvents.RaiseBannerAnnouncement("GILDED ELITE CHAMPION APPROACHES!", 2.4f);
             }
-            else if (elapsed < 110f)
+        }
+
+        private void UpdateWaveProgression(float stageElapsed, Vector3 playerPos)
+        {
+            float bossTime = GameManager.Instance != null ? GameManager.Instance.StageBossSpawnTime : (_isEndless ? 75f : 120f);
+            int newWave;
+
+            if (_isEndless)
             {
-                newWave = 2;
-                newName = "Risen Choir";
-            }
-            else if (elapsed < 165f)
-            {
-                newWave = 3;
-                newName = "Stone & Shadow";
-            }
-            else if (elapsed < 210f)
-            {
-                newWave = 4;
-                newName = "Eclipse Rising";
+                if (stageElapsed < bossTime * 0.33f)      newWave = 2;
+                else if (stageElapsed < bossTime * 0.66f) newWave = 3;
+                else if (stageElapsed < bossTime)         newWave = 4;
+                else                                      newWave = 5;
             }
             else
             {
-                newWave = 5;
-                newName = "Blood Eclipse: Lord Malakor";
+                if (stageElapsed < 30f)                   newWave = 1;
+                else if (stageElapsed < 60f)              newWave = 2;
+                else if (stageElapsed < 90f)              newWave = 3;
+                else if (stageElapsed < bossTime)         newWave = 4;
+                else                                      newWave = 5;
             }
+
+            string newName = GetWaveNameForStage(_currentStage, _isEndless, newWave);
 
             if (newWave != CurrentWaveIndex)
             {
@@ -301,59 +478,95 @@ namespace AshenSanctum
                 GameEvents.RaiseWaveChanged(newWave);
 
                 Color flashCol = newWave >= 4 ? MaterialPalette.BloodGlowColor : new Color(0.72f, 0.82f, 1.0f, 1f);
-                GameEvents.RaiseArenaLightningFlash(newWave >= 4 ? 0.95f : 0.80f, flashCol);
-                GameEvents.RaisePlaySfx(SfxType.WaveThunder, 1.05f);
-                GameEvents.RaiseCameraShake(0.34f, 0.35f);
-                GameEvents.RaiseCameraFovPunch(-1.8f, 0.30f);
+                GameEvents.RaiseArenaLightningFlash(newWave >= 4 ? 0.92f : 0.78f, flashCol);
+                GameEvents.RaisePlaySfx(SfxType.WaveThunder, 1.0f);
+                GameEvents.RaiseCameraShake(0.32f, 0.30f);
+                GameEvents.RaiseCameraFovPunch(-1.6f, 0.28f);
 
                 if (newWave >= 2 && newWave <= 4)
                 {
                     GameEvents.RaiseBannerAnnouncement(
                         "WAVE " + newWave + " — " + newName.ToUpperInvariant(),
-                        2.8f
+                        2.6f
                     );
                 }
             }
 
-            // Wave 2 Crypt Ghoul mini-surge at 1:25 (85s)
-            if (!_ghoulSurgeTriggered && elapsed >= 85f)
+            // Mid-stage pack surge for extra excitement
+            float surgeTime = _isEndless ? 35f : 50f;
+            if (!_surgeTriggered && stageElapsed >= surgeTime)
             {
-                _ghoulSurgeTriggered = true;
-                GameEvents.RaiseBannerAnnouncement("CRYPT GHOUL SURGE!", 2.5f);
+                _surgeTriggered = true;
+                EnemyType surgeType = _currentStage >= 3 ? EnemyType.WraithStalker : EnemyType.CryptGhoul;
+                string surgeBanner = surgeType == EnemyType.WraithStalker ? "PHANTOM WRAITH SURGE!" : "CRYPT GHOUL SURGE!";
+                GameEvents.RaiseBannerAnnouncement(surgeBanner, 2.4f);
                 GameEvents.RaiseArenaLightningFlash(0.75f, MaterialPalette.SoulCyanColor);
-                GameEvents.RaisePlaySfx(SfxType.WaveThunder, 1.0f);
-                for (int i = 0; i < 8; i++)
+                GameEvents.RaisePlaySfx(SfxType.WaveThunder, 0.95f);
+
+                float stageHp = GetStageHpScale(_currentStage);
+                float stageDmg = GetStageDmgScale(_currentStage);
+                float stageSpd = GetStageSpeedScale(_currentStage);
+                float diffMult = GetDifficultyMultiplier();
+                int surgeCount = _currentStage >= 3 ? 7 : 8;
+
+                for (int i = 0; i < surgeCount; i++)
                 {
-                    SpawnEnemyNearPlayer(EnemyType.CryptGhoul, playerPos, 1.25f, 1.05f, 1f, 12.0f, 16.5f);
+                    SpawnEnemyNearPlayer(
+                        surgeType,
+                        playerPos,
+                        1.15f * stageHp * diffMult,
+                        1.05f * stageDmg * Mathf.Lerp(1f, diffMult, 0.70f),
+                        stageSpd,
+                        12.5f,
+                        18.0f
+                    );
                 }
             }
 
-            // Build blood eclipse lighting tension during Wave 4 (2:45 -> 3:30)
-            if (!_bossSpawned && elapsed >= 165f && elapsed < 210f && GothicArenaBuilder.Instance != null)
+            // Build blood eclipse lighting tension during final 25s before Boss spawn
+            float rampStart = Mathf.Max(0f, bossTime - 25f);
+            if (!_bossSpawned && stageElapsed >= rampStart && stageElapsed < bossTime && GothicArenaBuilder.Instance != null)
             {
-                float progress = Mathf.Clamp01((elapsed - 165f) / 45f);
+                float progress = Mathf.Clamp01((stageElapsed - rampStart) / 25f);
                 GothicArenaBuilder.Instance.SetBloodEclipseIntensity(progress * 0.45f);
             }
 
-            // Boss spawn at t = 210f (3:30)
-            float bossTime = GameManager.Instance != null ? GameManager.Instance.BossSpawnTime : 210f;
-            if (!_bossSpawned && elapsed >= bossTime)
+            // Stage Boss spawn!
+            if (!_bossSpawned && stageElapsed >= bossTime)
             {
                 _bossSpawned = true;
-                SpawnBossMalakor(playerPos);
+                SpawnStageBoss(playerPos);
             }
         }
 
-        private void SpawnBossMalakor(Vector3 playerPos)
+        private void SpawnStageBoss(Vector3 playerPos)
         {
+            EnemyType bossType = GetBossTypeForStage(_currentStage);
+            EnemyArchetypeConfig cfg = EnemyData.GetConfig(bossType);
+
+            float diffMult = GetDifficultyMultiplier();
+            float hpMult = diffMult;
+            float dmgMult = Mathf.Lerp(1f, diffMult, 0.65f);
+            float speedMult = 1.0f;
+
+            string bossDisplayName = cfg.DisplayName;
+            if (_isEndless && _currentStage >= 4)
+            {
+                int depth = _currentStage - 3;
+                hpMult *= (1.35f + 0.45f * (depth - 1));
+                dmgMult *= (1.15f + 0.14f * (depth - 1));
+                speedMult = Mathf.Min(1.26f, 1.04f + 0.03f * (depth - 1));
+                bossDisplayName = cfg.DisplayName + " (DEPTH " + depth + ")";
+            }
+
             EnemyController boss = SpawnEnemyNearPlayer(
-                EnemyType.BossMalakor,
+                bossType,
                 playerPos,
-                1.0f,
-                1.0f,
-                1.0f,
-                13.5f,
-                16.5f
+                hpMult,
+                dmgMult,
+                speedMult,
+                14.5f,
+                18.0f
             );
 
             ActiveBoss = boss;
@@ -368,7 +581,7 @@ namespace AshenSanctum
                 ProceduralAudioManager.Instance.SetBossMusicIntensity(true);
             }
 
-            Vector3 bossSpawnPos = boss != null ? boss.transform.position : (playerPos + Vector3.forward * 14.5f);
+            Vector3 bossSpawnPos = boss != null ? boss.transform.position : (playerPos + Vector3.forward * 15f);
             if (VFXManager.Instance != null)
             {
                 for (int i = 0; i < 3; i++)
@@ -393,11 +606,15 @@ namespace AshenSanctum
                 GameEvents.RaiseSpawnVfx(VfxType.LightningStrike, bossSpawnPos, Quaternion.identity, 3.2f);
             }
 
-            GameEvents.RaiseArenaLightningFlash(1.0f, MaterialPalette.BloodGlowColor);
+            Color bossFlashColor = bossType == EnemyType.BossVaelor
+                ? MaterialPalette.HolyGoldColor
+                : (bossType == EnemyType.BossEclipse ? MaterialPalette.PortalVioletColor : MaterialPalette.BloodGlowColor);
+
+            GameEvents.RaiseArenaLightningFlash(1.0f, bossFlashColor);
             GameEvents.RaiseCameraFovPunch(-3.2f, 0.45f);
             GameEvents.RaisePlaySfx(SfxType.BossSpawn, 1.2f);
             GameEvents.RaiseCameraShake(0.6f, 0.55f);
-            GameEvents.RaiseBannerAnnouncement(BossDisplayName, 4.0f);
+            GameEvents.RaiseBannerAnnouncement(bossDisplayName, 4.0f);
 
 #if UNITY_IOS && !UNITY_EDITOR
             Handheld.Vibrate();
@@ -405,7 +622,7 @@ namespace AshenSanctum
 
             if (boss != null)
             {
-                GameEvents.RaiseBossSpawned(BossDisplayName, boss.CurrentHealth, boss.MaxHealth);
+                GameEvents.RaiseBossSpawned(bossDisplayName, boss.CurrentHealth, boss.MaxHealth);
             }
         }
 
@@ -432,12 +649,23 @@ namespace AshenSanctum
             }
             else
             {
-                float angle = Random.Range(0f, Mathf.PI * 2f);
-                float dist = Random.Range(minRadius, maxRadius);
+                float angle = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                float dist = UnityEngine.Random.Range(minRadius, maxRadius);
                 spawnPos = playerPos + new Vector3(Mathf.Cos(angle) * dist, 0f, Mathf.Sin(angle) * dist);
             }
             spawnPos.y = 0f;
 
+            return SpawnEnemyAtPosition(type, spawnPos, hpMult, dmgMult, speedMult);
+        }
+
+        private EnemyController SpawnEnemyAtPosition(
+            EnemyType type,
+            Vector3 spawnPos,
+            float hpMult,
+            float dmgMult,
+            float speedMult)
+        {
+            spawnPos.y = 0f;
             GameObject go = new GameObject("Enemy_" + type);
             if (_enemiesContainer != null)
             {
@@ -451,6 +679,195 @@ namespace AshenSanctum
             return controller;
         }
 
+        private IEnumerator VacuumAllGemsRoutine(int expectedGeneration)
+        {
+            List<ExpGem> snapshot = new List<ExpGem>(_activeGems);
+            float activeElapsed = 0f;
+            const float pullSpeed = 34f;
+            const float maxVacuumDuration = 4.2f;
+
+            while (snapshot.Count > 0 && _stageGeneration == expectedGeneration)
+            {
+                if (GameManager.Instance == null || GameManager.Instance.CurrentState == GameState.Title)
+                {
+                    break;
+                }
+
+                // Pause vacuum cleanly while player picks Level-Up / Shrine / Chest modals!
+                if (!GameManager.Instance.IsPlaying)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                PlayerController player = PlayerController.Instance;
+                if (player == null || player.IsDead)
+                {
+                    break;
+                }
+
+                float dt = Time.deltaTime;
+                activeElapsed += dt;
+                Vector3 target = new Vector3(player.transform.position.x, 0.38f, player.transform.position.z);
+
+                for (int i = snapshot.Count - 1; i >= 0; i--)
+                {
+                    ExpGem gem = snapshot[i];
+                    if (gem == null || !gem.gameObject.activeInHierarchy)
+                    {
+                        snapshot.RemoveAt(i);
+                        continue;
+                    }
+
+                    if (activeElapsed >= maxVacuumDuration)
+                    {
+                        gem.transform.position = target;
+                    }
+                    else
+                    {
+                        Vector3 current = gem.transform.position;
+                        Vector3 next = Vector3.MoveTowards(current, target, pullSpeed * dt);
+                        gem.transform.position = next;
+                    }
+                }
+
+                yield return null;
+            }
+
+            _vacuumCoroutine = null;
+        }
+
+        private void StopVacuumCoroutineIfRunning()
+        {
+            if (_vacuumCoroutine != null)
+            {
+                StopCoroutine(_vacuumCoroutine);
+                _vacuumCoroutine = null;
+            }
+        }
+
+        private static float GetStageHpScale(int stageNumber)
+        {
+            switch (stageNumber)
+            {
+                case 1:  return 1.00f;
+                case 2:  return 1.75f;
+                case 3:  return 2.75f;
+                default: return 3.50f + 0.85f * Mathf.Max(0, stageNumber - 4);
+            }
+        }
+
+        private static float GetStageDmgScale(int stageNumber)
+        {
+            switch (stageNumber)
+            {
+                case 1:  return 1.00f;
+                case 2:  return 1.28f;
+                case 3:  return 1.58f;
+                default: return 1.85f + 0.22f * Mathf.Max(0, stageNumber - 4);
+            }
+        }
+
+        private static float GetStageSpeedScale(int stageNumber)
+        {
+            switch (stageNumber)
+            {
+                case 1:  return 1.00f;
+                case 2:  return 1.06f;
+                case 3:  return 1.12f;
+                default: return Mathf.Min(1.38f, 1.16f + 0.04f * Mathf.Max(0, stageNumber - 4));
+            }
+        }
+
+        private static float GetDifficultyMultiplier()
+        {
+            return GameManager.Instance != null ? Mathf.Max(0.5f, GameManager.Instance.GlobalDifficultyMultiplier) : 1f;
+        }
+
+        private static EnemyType GetBossTypeForStage(int stageNumber)
+        {
+            switch (stageNumber)
+            {
+                case 1:  return EnemyType.BossMalakor;
+                case 2:  return EnemyType.BossVaelor;
+                default: return EnemyType.BossEclipse;
+            }
+        }
+
+        private static EnemyType[] GetChallengeSquadTypes(int stageNumber)
+        {
+            if (stageNumber <= 1)
+            {
+                return new EnemyType[] { EnemyType.IronGargoyle, EnemyType.BloodAcolyte, EnemyType.WraithStalker };
+            }
+            if (stageNumber == 2)
+            {
+                return new EnemyType[] { EnemyType.IronGargoyle, EnemyType.WraithStalker, EnemyType.WraithStalker };
+            }
+            return new EnemyType[] { EnemyType.IronGargoyle, EnemyType.IronGargoyle, EnemyType.WraithStalker };
+        }
+
+        private static EnemyType RollEliteTypeForStage(int stageNumber, int waveIndex)
+        {
+            float r = UnityEngine.Random.value;
+            if (stageNumber <= 1 && waveIndex <= 2)
+            {
+                if (r < 0.40f) return EnemyType.SkeletonThrall;
+                if (r < 0.72f) return EnemyType.CryptGhoul;
+                return EnemyType.BloodAcolyte;
+            }
+            if (r < 0.35f) return EnemyType.IronGargoyle;
+            if (r < 0.70f) return EnemyType.WraithStalker;
+            return EnemyType.BloodAcolyte;
+        }
+
+        private static string GetWaveNameForStage(int stageNumber, bool isEndless, int waveIndex)
+        {
+            if (isEndless)
+            {
+                switch (waveIndex)
+                {
+                    case 2:  return "Endless Horde";
+                    case 3:  return "Abyssal Surge";
+                    case 4:  return "Eclipse Overdrive";
+                    default: return "Endless Sovereign";
+                }
+            }
+
+            if (stageNumber == 2)
+            {
+                switch (waveIndex)
+                {
+                    case 1:  return "Gilded Catacombs";
+                    case 2:  return "Ashen Legion";
+                    case 3:  return "Gilded Gargoyles";
+                    case 4:  return "Warden's Wrath";
+                    default: return "Archon Vaelor, Warden of Ash";
+                }
+            }
+
+            if (stageNumber >= 3)
+            {
+                switch (waveIndex)
+                {
+                    case 1:  return "Crimson Vestibule";
+                    case 2:  return "Bloodlit Procession";
+                    case 3:  return "Sovereign's Guard";
+                    case 4:  return "Eclipse Convergence";
+                    default: return "Eclipse Sovereign";
+                }
+            }
+
+            switch (waveIndex)
+            {
+                case 1:  return "The Stirring Crypt";
+                case 2:  return "Risen Choir";
+                case 3:  return "Stone & Shadow";
+                case 4:  return "Eclipse Rising";
+                default: return "Blood Eclipse: Lord Malakor";
+            }
+        }
+
         private static void GetCurrentWaveParameters(
             int waveIndex,
             out int maxEnemies,
@@ -462,68 +879,94 @@ namespace AshenSanctum
             {
                 case 1:
                     maxEnemies = 28;
-                    spawnInterval = 1.10f;
+                    spawnInterval = 1.05f;
                     hpMult = 1.00f;
                     dmgMult = 1.00f;
                     break;
                 case 2:
                     maxEnemies = 42;
-                    spawnInterval = 0.88f;
-                    hpMult = 1.25f;
-                    dmgMult = 1.05f;
+                    spawnInterval = 0.85f;
+                    hpMult = 1.22f;
+                    dmgMult = 1.06f;
                     break;
                 case 3:
                     maxEnemies = 56;
-                    spawnInterval = 0.74f;
-                    hpMult = 1.55f;
-                    dmgMult = 1.15f;
+                    spawnInterval = 0.72f;
+                    hpMult = 1.48f;
+                    dmgMult = 1.14f;
                     break;
                 case 4:
-                    maxEnemies = 70;
-                    spawnInterval = 0.60f;
-                    hpMult = 1.85f;
-                    dmgMult = 1.25f;
+                    maxEnemies = 68;
+                    spawnInterval = 0.58f;
+                    hpMult = 1.75f;
+                    dmgMult = 1.22f;
                     break;
                 default:
-                    maxEnemies = 34;
-                    spawnInterval = 1.65f;
-                    hpMult = 2.00f;
-                    dmgMult = 1.25f;
+                    maxEnemies = 30;
+                    spawnInterval = 1.75f;
+                    hpMult = 1.85f;
+                    dmgMult = 1.22f;
                     break;
             }
         }
 
-        private static EnemyType RollEnemyTypeForWave(int waveIndex)
+        private static EnemyType RollEnemyTypeForWave(int waveIndex, int stageNumber)
         {
-            float roll = Random.value;
-            switch (waveIndex)
+            float roll = UnityEngine.Random.value;
+
+            // Later stages introduce tougher enemy compositions earlier
+            int effectiveWave = Mathf.Clamp(waveIndex + (stageNumber >= 3 ? 1 : 0), 1, 5);
+            if (waveIndex >= 5)
+            {
+                effectiveWave = 5;
+            }
+
+            switch (effectiveWave)
             {
                 case 1:
-                    return roll < 0.85f ? EnemyType.SkeletonThrall : EnemyType.CryptGhoul;
+                    return roll < 0.78f ? EnemyType.SkeletonThrall : EnemyType.CryptGhoul;
 
                 case 2:
-                    if (roll < 0.45f) return EnemyType.SkeletonThrall;
-                    if (roll < 0.75f) return EnemyType.CryptGhoul;
+                    if (roll < 0.40f) return EnemyType.SkeletonThrall;
+                    if (roll < 0.72f) return EnemyType.CryptGhoul;
                     return EnemyType.BloodAcolyte;
 
                 case 3:
-                    if (roll < 0.25f) return EnemyType.CryptGhoul;
-                    if (roll < 0.50f) return EnemyType.BloodAcolyte;
-                    if (roll < 0.75f) return EnemyType.IronGargoyle;
+                    if (roll < 0.22f) return EnemyType.CryptGhoul;
+                    if (roll < 0.48f) return EnemyType.BloodAcolyte;
+                    if (roll < 0.74f) return EnemyType.IronGargoyle;
                     return EnemyType.WraithStalker;
 
                 case 4:
-                    if (roll < 0.15f) return EnemyType.SkeletonThrall;
-                    if (roll < 0.35f) return EnemyType.CryptGhoul;
-                    if (roll < 0.55f) return EnemyType.BloodAcolyte;
-                    if (roll < 0.75f) return EnemyType.IronGargoyle;
+                    if (roll < 0.14f) return EnemyType.SkeletonThrall;
+                    if (roll < 0.34f) return EnemyType.CryptGhoul;
+                    if (roll < 0.54f) return EnemyType.BloodAcolyte;
+                    if (roll < 0.76f) return EnemyType.IronGargoyle;
                     return EnemyType.WraithStalker;
 
                 default:
-                    if (roll < 0.40f) return EnemyType.SkeletonThrall;
-                    if (roll < 0.70f) return EnemyType.CryptGhoul;
-                    return EnemyType.BloodAcolyte;
+                    if (roll < 0.34f) return EnemyType.SkeletonThrall;
+                    if (roll < 0.62f) return EnemyType.CryptGhoul;
+                    if (roll < 0.84f) return EnemyType.BloodAcolyte;
+                    return EnemyType.WraithStalker;
             }
+        }
+
+        private static Vector3 SanitizeAroundPos(Vector3 desiredPos, Vector3 centerPos, float minDist, float maxDist, float clearance)
+        {
+            Vector3 pos = new Vector3(desiredPos.x, 0f, desiredPos.z);
+            if (GothicArenaBuilder.Instance != null)
+            {
+                float limit = GothicArenaBuilder.PlayableHalfSize - clearance;
+                if (Mathf.Abs(pos.x) > limit ||
+                    Mathf.Abs(pos.z) > limit ||
+                    GothicArenaBuilder.Instance.IsInsideObstacle(pos, clearance))
+                {
+                    pos = GothicArenaBuilder.Instance.GetValidSpawnPosition(centerPos, minDist, maxDist, clearance);
+                }
+            }
+            pos.y = 0f;
+            return pos;
         }
 
         private void MergeOldestGem()
