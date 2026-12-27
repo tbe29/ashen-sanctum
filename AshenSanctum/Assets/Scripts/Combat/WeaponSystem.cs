@@ -565,7 +565,8 @@ namespace AshenSanctum
             }
 
             GameEvents.RaisePlaySfx(SfxType.Lightning, 1f);
-            GameEvents.RaiseCameraShake(0.18f, 0.14f);
+            GameEvents.RaiseCameraFovPunch(-1.2f, 0.16f);
+            GameEvents.RaiseCameraShake(0.22f, 0.16f);
         }
 
         private void FireCursedFlame(WeaponLevelStats wStats, PlayerStats pStats)
@@ -649,6 +650,16 @@ namespace AshenSanctum
                         center.y,
                         center.z + Mathf.Sin(rad) * stats.AreaOrRange
                     );
+                    Projectile.AttachGothicTrailAndLight(
+                        orb.transform,
+                        MaterialPalette.SoulCyanColor,
+                        MaterialPalette.AbyssVioletColor,
+                        0.25f,
+                        0.36f,
+                        Vector3.zero,
+                        4.2f,
+                        1.9f
+                    );
                     _orbVisuals.Add(orb.transform);
                 }
             }
@@ -689,10 +700,6 @@ namespace AshenSanctum
             float now = Time.time;
             float angleStep = 360f / Mathf.Max(1, _orbVisuals.Count);
 
-            IReadOnlyList<EnemyController> enemies = WaveDirector.Instance != null
-                ? WaveDirector.Instance.ActiveEnemies
-                : null;
-
             for (int i = 0; i < _orbVisuals.Count; i++)
             {
                 Transform orb = _orbVisuals[i];
@@ -712,19 +719,15 @@ namespace AshenSanctum
                 orb.position = orbPos;
                 orb.Rotate(0f, 200f * dt, 0f, Space.World);
 
-                if (enemies == null)
+                if (WaveDirector.Instance == null)
                 {
                     continue;
                 }
 
-                for (int e = enemies.Count - 1; e >= 0; e--)
+                List<EnemyController> touched = WaveDirector.Instance.FindEnemiesInRadius(orbPos, OrbHitRadius);
+                for (int e = 0; e < touched.Count; e++)
                 {
-                    if (e >= enemies.Count)
-                    {
-                        continue;
-                    }
-
-                    EnemyController enemy = enemies[e];
+                    EnemyController enemy = touched[e];
                     if (enemy == null || enemy.IsDead)
                     {
                         continue;
@@ -736,33 +739,28 @@ namespace AshenSanctum
                         continue;
                     }
 
-                    float dx = enemy.transform.position.x - orbPos.x;
-                    float dz = enemy.transform.position.z - orbPos.z;
-                    float hitDist = OrbHitRadius + enemy.CollisionRadius;
+                    _orbEnemyNextHitTime[enemy] = now + hitCd;
 
-                    if (dx * dx + dz * dz <= hitDist * hitDist)
+                    Vector3 pushDir = enemy.transform.position - _player.transform.position;
+                    pushDir.y = 0f;
+                    if (pushDir.sqrMagnitude < 0.001f)
                     {
-                        _orbEnemyNextHitTime[enemy] = now + hitCd;
-
-                        Vector3 pushDir = enemy.transform.position - _player.transform.position;
-                        pushDir.y = 0f;
-                        if (pushDir.sqrMagnitude < 0.001f)
-                        {
-                            pushDir = new Vector3(dx, 0f, dz);
-                        }
-                        if (pushDir.sqrMagnitude < 0.001f)
-                        {
-                            pushDir = Vector3.forward;
-                        }
-
-                        enemy.TakeDamageWithColor(
-                            damage,
-                            pushDir.normalized,
-                            4.2f,
-                            false,
-                            MaterialPalette.SoulCyanColor
-                        );
+                        float dx = enemy.transform.position.x - orbPos.x;
+                        float dz = enemy.transform.position.z - orbPos.z;
+                        pushDir = new Vector3(dx, 0f, dz);
                     }
+                    if (pushDir.sqrMagnitude < 0.001f)
+                    {
+                        pushDir = Vector3.forward;
+                    }
+
+                    enemy.TakeDamageWithColor(
+                        damage,
+                        pushDir.normalized,
+                        4.2f,
+                        true,
+                        MaterialPalette.SoulCyanColor
+                    );
                 }
             }
 

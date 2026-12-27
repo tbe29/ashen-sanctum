@@ -24,7 +24,8 @@ namespace AshenSanctum.Editor
             "Particles/Standard Unlit",
             "Sprites/Default",
             "Unlit/Color",
-            "UI/Default"
+            "UI/Default",
+            "Hidden/AshenSanctum/GothicBloom"
         };
 
         [InitializeOnLoadMethod]
@@ -167,6 +168,8 @@ namespace AshenSanctum.Editor
             cam.nearClipPlane = 0.5f;
             cam.farClipPlane = 120f;
             cam.depth = -1f;
+            cam.allowHDR = true;
+            cam.allowMSAA = true;
             camObj.AddComponent<AudioListener>();
 
             // GameBootstrap — initializes every system procedurally on Play
@@ -236,7 +239,12 @@ namespace AshenSanctum.Editor
             bool modified = false;
             for (int i = 0; i < RequiredBuiltInShaders.Length; i++)
             {
-                Shader shader = Shader.Find(RequiredBuiltInShaders[i]);
+                string shaderName = RequiredBuiltInShaders[i];
+                Shader shader = Shader.Find(shaderName);
+                if (shader == null && shaderName == "Hidden/AshenSanctum/GothicBloom")
+                {
+                    shader = Resources.Load<Shader>("Shaders/GothicBloom");
+                }
                 if (shader == null)
                 {
                     continue;

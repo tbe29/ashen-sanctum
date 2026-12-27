@@ -56,7 +56,11 @@ namespace AshenSanctum
         ButtonClick,
         BossSpawn,
         Victory,
-        GameOver
+        GameOver,
+        CritHit,
+        WaveThunder,
+        KillStreak,
+        BossSlam
     }
 
     public enum VfxType
@@ -69,7 +73,13 @@ namespace AshenSanctum
         DashTrail,
         BossSlamTelegraph,
         BossSlamExplosion,
-        HealBurst
+        HealBurst,
+        CritImpact,
+        DashAfterimage,
+        DashShockwave,
+        SoulDetonation,
+        AbyssalImpact,
+        FlameExplosion
     }
 
     public enum ProceduralAnimStyle

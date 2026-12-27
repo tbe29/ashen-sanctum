@@ -17,6 +17,19 @@
 | T-08 | Xây dựng Joystick ảo đa chạm, nút DASH vòng tròn 360°, `SafeAreaFitter`, `link.xml` chống IL2CPP stripping & 60 FPS | `ui-scene-engineer` | DONE |
 | T-09 | Tạo `BuildIOS.cs`, workflow GitHub Actions Cloud macOS đóng gói unsigned `.ipa` & hướng dẫn tiếng Việt | `ios-build-engineer` | DONE |
 | T-10 | Kiểm định Sprint 2 (tự phát hiện & sửa 7 lỗi gồm deprecated activation action, xoay ngang 2 chiều, Apple Silicon `usymtoolarm64`) | `qa-reviewer` | DONE |
+| T-11 | Cài Unity 6.3 LTS + iOS Support, biên dịch thật (sửa 1 lỗi `VerticalWrapMode`), xuất Xcode & build thành công `AshenSanctum-v0.1.0-unsigned.ipa` (31 MB) trên Cloud Mac | `Orchestrator + Cloud Mac` | DONE |
+
+## Sprint 3: Blood Eclipse Overdrive v0.2.0 (Âm thanh `.wav` Giao hưởng thật + Khí quyển Mưa máu/Sấm chớp + HDR Bloom + VFX & Combat Bùng nổ)
+
+| ID | Nhiệm vụ | Agent phụ trách | Trạng thái |
+|---|---|---|---|
+| T-12 | Mở rộng `GameEnums.cs` & `GameEvents.cs` cho Storm Flash, Weather, Hitstop, FOV Punch, Crit & Kill-Streak | `Orchestrator` | DONE |
+| T-13 | Phòng thu DSP Node.js xuất **28 file `.wav` Stereo thật** (3 stem nhạc Dark Orchestral + Choir + War Drums & 25 SFX đa biến thể có Reverb thánh đường) + Mixer động 3 lớp | `audio-composer-agent` | IN_PROGRESS |
+| T-14 | Nâng cấp sân đấu Gothic: Bão tro → Mưa máu xối xả, Sấm chớp lóe sáng đổ bóng toàn sân khi chuyển Wave/Boss, Lửa đuốc rực 3x & HDR Emissive | `atmosphere-weather-agent` | IN_PROGRESS |
+| T-15 | Shader `GothicBloom.shader` (HDR GPU Dual-Pass Bloom cho iOS Metal), `IsometricCamera` FOV Zoom Punch & `CombatJuiceManager` (Micro-Hitstop & Kill-Streak) | `camera-postfx-agent` | IN_PROGRESS |
+| T-16 | Bùng nổ `VFXManager`: 16 Dynamic Point Lights, Bóng ma 3D khi Shadow Dash, Sét phân nhánh 3D, Xác quái vỡ tung 3D + vệt máu cháy & chữ Crit nảy lớn | `vfx-explosion-agent` | IN_PROGRESS |
+| T-17 | Chí mạng + Nổ Linh Hồn dây chuyền (`SoulDetonation`), nâng cấp 5 vũ khí, sấm sét chuyển Wave, rung Haptic Boss iOS & bảng Combo Blood Frenzy trên HUD | `combat-overdrive-ui-agent` | IN_PROGRESS |
+| T-18 | Kiểm định QA, biên dịch thật trên Unity 6.3 LTS, đẩy Cloud Mac build `AshenSanctum-v0.2.0-unsigned.ipa` & tải về `d:\game tbe\builds\` | `qa-reviewer + Cloud Mac` | PENDING |
 
 ## Ý tưởng gợi ý cho Milestone 2 (Bạn chỉ cần nhắn để Studio tự làm)
 - Thêm hệ thống chọn 3 nhân vật khởi đầu (Thợ Săn Tro Tàn / Pháp Sư Huyết Nguyệt / Hiệp Sĩ Đen)

@@ -37,12 +37,28 @@ namespace AshenSanctum
             Instance = this;
         }
 
+        private void OnEnable()
+        {
+            GameEvents.OnRunStarted += HandleRunStarted;
+        }
+
+        private void OnDisable()
+        {
+            GameEvents.OnRunStarted -= HandleRunStarted;
+        }
+
         private void OnDestroy()
         {
+            GameEvents.OnRunStarted -= HandleRunStarted;
             if (Instance == this)
             {
                 Instance = null;
             }
+        }
+
+        private void HandleRunStarted()
+        {
+            GameEvents.RaiseWaveChanged(Mathf.Max(1, CurrentWaveIndex));
         }
 
         public void Initialize()
@@ -90,6 +106,8 @@ namespace AshenSanctum
             _bossSpawned = false;
             _ghoulSurgeTriggered = false;
             _openingPackSpawned = false;
+
+            GameEvents.RaiseWaveChanged(1);
         }
 
         public EnemyController FindNearestEnemy(Vector3 fromPos, float maxRange = float.MaxValue)
@@ -280,6 +298,14 @@ namespace AshenSanctum
                 CurrentWaveIndex = newWave;
                 CurrentWaveName = newName;
 
+                GameEvents.RaiseWaveChanged(newWave);
+
+                Color flashCol = newWave >= 4 ? MaterialPalette.BloodGlowColor : new Color(0.72f, 0.82f, 1.0f, 1f);
+                GameEvents.RaiseArenaLightningFlash(newWave >= 4 ? 0.95f : 0.80f, flashCol);
+                GameEvents.RaisePlaySfx(SfxType.WaveThunder, 1.05f);
+                GameEvents.RaiseCameraShake(0.34f, 0.35f);
+                GameEvents.RaiseCameraFovPunch(-1.8f, 0.30f);
+
                 if (newWave >= 2 && newWave <= 4)
                 {
                     GameEvents.RaiseBannerAnnouncement(
@@ -294,6 +320,8 @@ namespace AshenSanctum
             {
                 _ghoulSurgeTriggered = true;
                 GameEvents.RaiseBannerAnnouncement("CRYPT GHOUL SURGE!", 2.5f);
+                GameEvents.RaiseArenaLightningFlash(0.75f, MaterialPalette.SoulCyanColor);
+                GameEvents.RaisePlaySfx(SfxType.WaveThunder, 1.0f);
                 for (int i = 0; i < 8; i++)
                 {
                     SpawnEnemyNearPlayer(EnemyType.CryptGhoul, playerPos, 1.25f, 1.05f, 1f, 12.0f, 16.5f);
@@ -340,9 +368,40 @@ namespace AshenSanctum
                 ProceduralAudioManager.Instance.SetBossMusicIntensity(true);
             }
 
+            Vector3 bossSpawnPos = boss != null ? boss.transform.position : (playerPos + Vector3.forward * 14.5f);
+            if (VFXManager.Instance != null)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    float angleRad = (i * 120f + 25f) * Mathf.Deg2Rad;
+                    float radialDist = i == 0 ? 0.35f : 2.35f;
+                    Vector3 strikeGround = new Vector3(
+                        bossSpawnPos.x + Mathf.Cos(angleRad) * radialDist,
+                        0f,
+                        bossSpawnPos.z + Mathf.Sin(angleRad) * radialDist
+                    );
+                    Vector3 strikeSky = strikeGround + new Vector3(
+                        Mathf.Cos(angleRad) * 1.35f,
+                        18f,
+                        Mathf.Sin(angleRad) * 1.35f
+                    );
+                    VFXManager.Instance.SpawnLightningBolt(strikeSky, strikeGround, 3.2f);
+                }
+            }
+            else
+            {
+                GameEvents.RaiseSpawnVfx(VfxType.LightningStrike, bossSpawnPos, Quaternion.identity, 3.2f);
+            }
+
+            GameEvents.RaiseArenaLightningFlash(1.0f, MaterialPalette.BloodGlowColor);
+            GameEvents.RaiseCameraFovPunch(-3.2f, 0.45f);
             GameEvents.RaisePlaySfx(SfxType.BossSpawn, 1.2f);
             GameEvents.RaiseCameraShake(0.6f, 0.55f);
             GameEvents.RaiseBannerAnnouncement(BossDisplayName, 4.0f);
+
+#if UNITY_IOS && !UNITY_EDITOR
+            Handheld.Vibrate();
+#endif
 
             if (boss != null)
             {

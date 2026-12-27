@@ -5,20 +5,22 @@ using UnityEngine;
 namespace AshenSanctum
 {
     /// <summary>
-    /// 100% procedural PCM audio synthesizer for all 14 Gothic dark-fantasy SFX
-    /// and a seamless looping D-minor Cathedral Organ ambient drone + Boss intensity layer.
-    /// Zero external audio files required; fully functional even when Time.timeScale == 0.
+    /// Studio-grade Dark Orchestral & Multi-Variant Stereo SFX Audio Engine (v0.2.0 Overdrive).
+    /// Loads all 31 mastered 44.1 kHz Stereo .wav assets from Resources/Audio/ (3 beat-locked/boss
+    /// orchestral stems + 28 multi-variant cathedral-reverb SFX), featuring non-repeating variant
+    /// selection, stereo spread, combo pitch escalation, dynamic Wave/Kill-Streak percussion mixing,
+    /// Boss Malakor theme crossfading, and cinematic sidechain impact ducking.
     /// </summary>
     public class ProceduralAudioManager : MonoBehaviour
     {
         public static ProceduralAudioManager Instance { get; private set; }
 
         private const int SampleRate = 44100;
-        private const int SfxPoolSize = 10;
+        private const int SfxPoolSize = 24;
 
-        private float _masterVolume = 0.75f;
-        private float _sfxVolume = 0.85f;
-        private float _ambientVolume = 0.32f;
+        private float _masterVolume = 0.90f;
+        private float _sfxVolume = 0.95f;
+        private float _ambientVolume = 0.68f;
 
         public float MasterVolume
         {
@@ -48,23 +50,38 @@ namespace AshenSanctum
 
         public bool IsMuted { get; private set; }
 
-        private readonly Dictionary<SfxType, AudioClip> _sfxClips = new Dictionary<SfxType, AudioClip>();
+        private readonly Dictionary<SfxType, AudioClip[]> _sfxVariants = new Dictionary<SfxType, AudioClip[]>();
+        private readonly Dictionary<SfxType, int> _lastVariantIndex = new Dictionary<SfxType, int>();
         private readonly Dictionary<SfxType, float> _lastPlayedTime = new Dictionary<SfxType, float>();
 
         private AudioSource[] _sfxPool;
         private int _sfxPoolCursor;
 
-        private AudioClip _ambientDroneClip;
-        private AudioClip _bossLayerClip;
-        private AudioSource _ambientSource;
-        private AudioSource _bossLayerSource;
+        // 3 Dynamic Music Stems
+        private AudioClip _sanctumOrchestraClip;
+        private AudioClip _combatPercussionClip;
+        private AudioClip _bossMalakorClip;
+
+        private AudioSource _sanctumOrchestraSource;
+        private AudioSource _combatPercussionSource;
+        private AudioSource _bossMusicSource;
 
         private bool _initialized;
         private bool _bossIntensityTarget;
         private float _bossIntensityBlend;
 
+        private int _currentWave = 1;
+        private float _waveCombatTarget = 0.16f;
+        private float _currentCombatBlend = 0.16f;
+        private float _streakPercussionBoost;
+
+        // Sidechain music ducking on massive thunder / boss slams / fanfares
+        private float _musicDuckAmount;
+        private float _musicDuckRecoverySpeed = 1.6f;
+
         private float _expComboPitch = 1.0f;
         private float _lastExpPickupTime = -10f;
+        private int _activeStreakCount;
 
         private void Awake()
         {
@@ -79,11 +96,19 @@ namespace AshenSanctum
         private void OnEnable()
         {
             GameEvents.OnPlaySfx += HandlePlaySfx;
+            GameEvents.OnWaveChanged += HandleWaveChanged;
+            GameEvents.OnKillStreakUpdated += HandleKillStreakUpdated;
+            GameEvents.OnRunStarted += HandleRunStarted;
+            GameEvents.OnGameStateChanged += HandleGameStateChanged;
         }
 
         private void OnDisable()
         {
             GameEvents.OnPlaySfx -= HandlePlaySfx;
+            GameEvents.OnWaveChanged -= HandleWaveChanged;
+            GameEvents.OnKillStreakUpdated -= HandleKillStreakUpdated;
+            GameEvents.OnRunStarted -= HandleRunStarted;
+            GameEvents.OnGameStateChanged -= HandleGameStateChanged;
         }
 
         private void OnDestroy()
@@ -99,6 +124,56 @@ namespace AshenSanctum
             PlaySfx(type, volumeScale);
         }
 
+        private void HandleWaveChanged(int waveIndex)
+        {
+            _currentWave = Mathf.Clamp(waveIndex, 1, 5);
+            switch (_currentWave)
+            {
+                case 1: _waveCombatTarget = 0.18f; break;
+                case 2: _waveCombatTarget = 0.45f; break;
+                case 3: _waveCombatTarget = 0.74f; break;
+                case 4: _waveCombatTarget = 0.96f; break;
+                default: _waveCombatTarget = 1.00f; break;
+            }
+        }
+
+        private void HandleKillStreakUpdated(int streakCount, string tierTitle)
+        {
+            _activeStreakCount = streakCount;
+            if (streakCount >= 5)
+            {
+                float targetBoost = Mathf.Clamp01(streakCount / 40f) * 0.45f;
+                if (targetBoost > _streakPercussionBoost)
+                {
+                    _streakPercussionBoost = targetBoost;
+                }
+            }
+        }
+
+        private void HandleRunStarted()
+        {
+            _currentWave = 1;
+            _waveCombatTarget = 0.18f;
+            _streakPercussionBoost = 0f;
+            _activeStreakCount = 0;
+            _bossIntensityTarget = false;
+            _musicDuckAmount = 0f;
+            EnsureExplorationStemsPlaying();
+        }
+
+        private void HandleGameStateChanged(GameState newState)
+        {
+            if (newState == GameState.Title)
+            {
+                _currentWave = 1;
+                _waveCombatTarget = 0.10f;
+                _streakPercussionBoost = 0f;
+                _activeStreakCount = 0;
+                _bossIntensityTarget = false;
+                EnsureExplorationStemsPlaying();
+            }
+        }
+
         public void Initialize()
         {
             if (_initialized)
@@ -107,63 +182,149 @@ namespace AshenSanctum
             }
 
             EnsureAudioListenerExists();
+            LoadAllAudioAssets();
 
-            // Synthesize all 14 SfxType clips procedurally via PCM math
-            _sfxClips[SfxType.Slash] = SynthesizeSlash();
-            _sfxClips[SfxType.BoltCast] = SynthesizeBoltCast();
-            _sfxClips[SfxType.Lightning] = SynthesizeLightning();
-            _sfxClips[SfxType.FirePool] = SynthesizeFirePool();
-            _sfxClips[SfxType.Hit] = SynthesizeHit();
-            _sfxClips[SfxType.EnemyDeath] = SynthesizeEnemyDeath();
-            _sfxClips[SfxType.PlayerHurt] = SynthesizePlayerHurt();
-            _sfxClips[SfxType.Dash] = SynthesizeDash();
-            _sfxClips[SfxType.ExpPickup] = SynthesizeExpPickup();
-            _sfxClips[SfxType.LevelUp] = SynthesizeLevelUp();
-            _sfxClips[SfxType.ButtonClick] = SynthesizeButtonClick();
-            _sfxClips[SfxType.BossSpawn] = SynthesizeBossSpawn();
-            _sfxClips[SfxType.Victory] = SynthesizeVictory();
-            _sfxClips[SfxType.GameOver] = SynthesizeGameOver();
-
-            // Synthesize seamless 4.0s Gothic Cathedral Organ Drone + Boss Pulse Layer
-            _ambientDroneClip = SynthesizeGothicAmbientDrone(4.0f);
-            _bossLayerClip = SynthesizeBossPulseLayer(4.0f);
-
-            // Create pooled SFX AudioSources (10 voices)
+            // Create 24-voice non-blocking Stereo SFX Pool
             _sfxPool = new AudioSource[SfxPoolSize];
             for (int i = 0; i < SfxPoolSize; i++)
             {
-                AudioSource src = gameObject.AddComponent<AudioSource>();
+                GameObject child = new GameObject("SFX_Voice_" + i);
+                child.transform.SetParent(transform, false);
+                AudioSource src = child.AddComponent<AudioSource>();
                 src.playOnAwake = false;
                 src.loop = false;
                 src.spatialBlend = 0f;
-                src.priority = 128;
-                src.mute = IsMuted;
+                src.ignoreListenerPause = true;
+                src.priority = 110;
                 _sfxPool[i] = src;
             }
 
-            // Create Ambient Drone AudioSource
-            _ambientSource = gameObject.AddComponent<AudioSource>();
-            _ambientSource.clip = _ambientDroneClip;
-            _ambientSource.loop = true;
-            _ambientSource.playOnAwake = false;
-            _ambientSource.spatialBlend = 0f;
-            _ambientSource.priority = 64;
-            _ambientSource.mute = IsMuted;
-            _ambientSource.Play();
-
-            // Create synchronized Boss Intensity Layer AudioSource
-            _bossLayerSource = gameObject.AddComponent<AudioSource>();
-            _bossLayerSource.clip = _bossLayerClip;
-            _bossLayerSource.loop = true;
-            _bossLayerSource.playOnAwake = false;
-            _bossLayerSource.spatialBlend = 0f;
-            _bossLayerSource.priority = 65;
-            _bossLayerSource.volume = 0f;
-            _bossLayerSource.mute = IsMuted;
-            _bossLayerSource.Play();
+            // Stem 1: Main Dark Orchestral & Choir Score
+            _sanctumOrchestraSource = CreateMusicStemSource("MusicStem_SanctumOrchestra", _sanctumOrchestraClip, 32);
+            // Stem 2: Sample-Locked War Percussion & Spiccato Strings
+            _combatPercussionSource = CreateMusicStemSource("MusicStem_CombatPercussion", _combatPercussionClip, 34);
+            // Stem 3: Lord Malakor Apocalyptic Boss Theme
+            _bossMusicSource = CreateMusicStemSource("MusicStem_BossMalakor", _bossMalakorClip, 28);
 
             _initialized = true;
+            _waveCombatTarget = 0.12f;
+            _currentCombatBlend = 0.12f;
+
+            EnsureExplorationStemsPlaying();
             RefreshSourceVolumes();
+        }
+
+        private AudioSource CreateMusicStemSource(string objectName, AudioClip clip, int priority)
+        {
+            GameObject go = new GameObject(objectName);
+            go.transform.SetParent(transform, false);
+            AudioSource src = go.AddComponent<AudioSource>();
+            src.clip = clip;
+            src.loop = true;
+            src.playOnAwake = false;
+            src.spatialBlend = 0f;
+            src.ignoreListenerPause = true;
+            src.priority = priority;
+            src.volume = 0f;
+            return src;
+        }
+
+        private void EnsureExplorationStemsPlaying()
+        {
+            if (!_initialized) return;
+
+            if (_sanctumOrchestraSource != null && _sanctumOrchestraSource.clip != null && !_sanctumOrchestraSource.isPlaying)
+            {
+                _sanctumOrchestraSource.Play();
+            }
+
+            if (_combatPercussionSource != null && _combatPercussionSource.clip != null && !_combatPercussionSource.isPlaying)
+            {
+                _combatPercussionSource.Play();
+                SyncCombatStemToOrchestra();
+            }
+        }
+
+        private void SyncCombatStemToOrchestra()
+        {
+            if (_sanctumOrchestraSource == null || _combatPercussionSource == null) return;
+            if (_sanctumOrchestraSource.clip == null || _combatPercussionSource.clip == null) return;
+            if (!_sanctumOrchestraSource.isPlaying || !_combatPercussionSource.isPlaying) return;
+
+            int orchSamples = _sanctumOrchestraSource.timeSamples;
+            int percTotal = _combatPercussionSource.clip.samples;
+            if (percTotal > 0 && orchSamples >= 0 && orchSamples < percTotal)
+            {
+                int drift = Mathf.Abs(_combatPercussionSource.timeSamples - orchSamples);
+                // Re-lock if drift exceeds ~18ms (800 samples at 44.1kHz), accounting for loop wrap
+                if (drift > 800 && drift < (percTotal - 800))
+                {
+                    _combatPercussionSource.timeSamples = orchSamples;
+                }
+            }
+        }
+
+        private void LoadAllAudioAssets()
+        {
+            // Load 3 Mastered Stereo Music Stems (with fallback synthesizer safety)
+            _sanctumOrchestraClip = Resources.Load<AudioClip>("Audio/Music/bgm_sanctum_orchestra");
+            if (_sanctumOrchestraClip == null)
+            {
+                _sanctumOrchestraClip = BuildFallbackTone("Fallback_Orchestra", 4.0f, 146.83f, true);
+            }
+
+            _combatPercussionClip = Resources.Load<AudioClip>("Audio/Music/bgm_combat_percussion");
+            if (_combatPercussionClip == null)
+            {
+                _combatPercussionClip = BuildFallbackTone("Fallback_Percussion", 4.0f, 73.42f, true);
+            }
+
+            _bossMalakorClip = Resources.Load<AudioClip>("Audio/Music/bgm_boss_malakor");
+            if (_bossMalakorClip == null)
+            {
+                _bossMalakorClip = BuildFallbackTone("Fallback_Boss", 4.0f, 110.0f, true);
+            }
+
+            // Load Multi-Variant Stereo SFX Clips
+            RegisterSfxVariants(SfxType.Slash, "Audio/SFX/slash_1", "Audio/SFX/slash_2", "Audio/SFX/slash_3");
+            RegisterSfxVariants(SfxType.BoltCast, "Audio/SFX/bolt_cast_1", "Audio/SFX/bolt_cast_2");
+            RegisterSfxVariants(SfxType.Lightning, "Audio/SFX/lightning_1", "Audio/SFX/lightning_2");
+            RegisterSfxVariants(SfxType.FirePool, "Audio/SFX/fire_pool_1", "Audio/SFX/fire_pool_2");
+            RegisterSfxVariants(SfxType.Hit, "Audio/SFX/hit_1", "Audio/SFX/hit_2", "Audio/SFX/hit_3");
+            RegisterSfxVariants(SfxType.CritHit, "Audio/SFX/crit_hit");
+            RegisterSfxVariants(SfxType.EnemyDeath, "Audio/SFX/enemy_death_1", "Audio/SFX/enemy_death_2", "Audio/SFX/enemy_death_3");
+            RegisterSfxVariants(SfxType.PlayerHurt, "Audio/SFX/player_hurt");
+            RegisterSfxVariants(SfxType.Dash, "Audio/SFX/dash");
+            RegisterSfxVariants(SfxType.ExpPickup, "Audio/SFX/exp_pickup_1", "Audio/SFX/exp_pickup_2");
+            RegisterSfxVariants(SfxType.LevelUp, "Audio/SFX/level_up");
+            RegisterSfxVariants(SfxType.WaveThunder, "Audio/SFX/wave_thunder");
+            RegisterSfxVariants(SfxType.KillStreak, "Audio/SFX/kill_streak");
+            RegisterSfxVariants(SfxType.BossSpawn, "Audio/SFX/boss_spawn");
+            RegisterSfxVariants(SfxType.BossSlam, "Audio/SFX/boss_slam");
+            RegisterSfxVariants(SfxType.ButtonClick, "Audio/SFX/button_click");
+            RegisterSfxVariants(SfxType.Victory, "Audio/SFX/victory");
+            RegisterSfxVariants(SfxType.GameOver, "Audio/SFX/game_over");
+        }
+
+        private void RegisterSfxVariants(SfxType type, params string[] resourcePaths)
+        {
+            List<AudioClip> loaded = new List<AudioClip>(resourcePaths.Length);
+            for (int i = 0; i < resourcePaths.Length; i++)
+            {
+                AudioClip clip = Resources.Load<AudioClip>(resourcePaths[i]);
+                if (clip != null)
+                {
+                    loaded.Add(clip);
+                }
+            }
+
+            if (loaded.Count == 0)
+            {
+                loaded.Add(BuildFallbackTone("Fallback_" + type, 0.18f, 260f, false));
+            }
+
+            _sfxVariants[type] = loaded.ToArray();
+            _lastVariantIndex[type] = -1;
         }
 
         public void PlaySfx(SfxType type, float volumeScale = 1f)
@@ -173,60 +334,152 @@ namespace AshenSanctum
                 Initialize();
             }
 
-            if (IsMuted || _sfxPool == null)
+            if (IsMuted || _masterVolume <= 0.001f || _sfxVolume <= 0.001f)
             {
                 return;
             }
 
-            if (!_sfxClips.TryGetValue(type, out AudioClip clip) || clip == null)
+            AudioClip[] variants;
+            if (!_sfxVariants.TryGetValue(type, out variants) || variants == null || variants.Length == 0)
             {
                 return;
             }
 
             float now = Time.unscaledTime;
             float minInterval = GetMinInterval(type);
-            if (minInterval > 0f && _lastPlayedTime.TryGetValue(type, out float lastTime))
+            float prevTime;
+            if (minInterval > 0f && _lastPlayedTime.TryGetValue(type, out prevTime))
             {
-                if ((now - lastTime) < minInterval)
+                if ((now - prevTime) < minInterval)
                 {
                     return;
                 }
             }
             _lastPlayedTime[type] = now;
 
-            AudioSource src = AcquireSfxSource();
-            if (src == null) return;
+            AudioClip clip = PickNonRepeatingVariant(type, variants);
+            if (clip == null)
+            {
+                return;
+            }
+
+            AudioSource src = AcquireSfxSource(IsHighPrioritySfx(type));
+            if (src == null)
+            {
+                return;
+            }
 
             float pitch = 1.0f;
+            float stereoPan = 0f;
+
             if (type == SfxType.ExpPickup)
             {
-                if ((now - _lastExpPickupTime) <= 0.65f)
+                if ((now - _lastExpPickupTime) <= 0.72f)
                 {
-                    _expComboPitch = Mathf.Min(1.45f, _expComboPitch + 0.045f);
+                    _expComboPitch = Mathf.Min(1.52f, _expComboPitch + 0.042f);
                 }
                 else
                 {
                     _expComboPitch = 1.0f;
                 }
                 _lastExpPickupTime = now;
-                pitch = _expComboPitch + UnityEngine.Random.Range(-0.025f, 0.025f);
+                pitch = _expComboPitch + UnityEngine.Random.Range(-0.02f, 0.02f);
+                stereoPan = UnityEngine.Random.Range(-0.14f, 0.14f);
+            }
+            else if (type == SfxType.KillStreak)
+            {
+                float streakLift = Mathf.Clamp((_activeStreakCount - 10) / 100f, 0f, 0.22f);
+                pitch = 1.0f + streakLift;
             }
             else if (ShouldApplyPitchJitter(type))
             {
-                pitch = 1.0f + UnityEngine.Random.Range(-0.06f, 0.06f);
+                pitch = 1.0f + UnityEngine.Random.Range(-0.07f, 0.07f);
+                stereoPan = UnityEngine.Random.Range(-0.20f, 0.20f);
             }
 
-            float vol = Mathf.Clamp01(_masterVolume * _sfxVolume * Mathf.Clamp(volumeScale, 0f, 1.5f));
-            src.pitch = pitch;
-            src.volume = vol;
+            // Trigger cinematic sidechain music ducking on massive dramatic events
+            TriggerDuckingForSfx(type);
+
+            float typeBoost = GetPerTypeGainMultiplier(type);
+            float vol = Mathf.Clamp01(_masterVolume * _sfxVolume * typeBoost * Mathf.Clamp(volumeScale, 0f, 1.6f));
+
+            src.Stop();
             src.clip = clip;
+            src.pitch = pitch;
+            src.panStereo = stereoPan;
+            src.volume = vol;
+            src.priority = IsHighPrioritySfx(type) ? 64 : 128;
             src.mute = IsMuted;
             src.Play();
+        }
+
+        private AudioClip PickNonRepeatingVariant(SfxType type, AudioClip[] variants)
+        {
+            if (variants.Length == 1)
+            {
+                return variants[0];
+            }
+
+            int lastIdx;
+            if (!_lastVariantIndex.TryGetValue(type, out lastIdx))
+            {
+                lastIdx = -1;
+            }
+
+            int picked = UnityEngine.Random.Range(0, variants.Length);
+            if (picked == lastIdx)
+            {
+                picked = (picked + 1 + UnityEngine.Random.Range(0, variants.Length - 1)) % variants.Length;
+            }
+
+            _lastVariantIndex[type] = picked;
+            return variants[picked];
+        }
+
+        private void TriggerDuckingForSfx(SfxType type)
+        {
+            switch (type)
+            {
+                case SfxType.BossSpawn:
+                    ApplyDuck(0.55f, 0.85f);
+                    break;
+                case SfxType.WaveThunder:
+                    ApplyDuck(0.42f, 1.15f);
+                    break;
+                case SfxType.BossSlam:
+                    ApplyDuck(0.36f, 1.55f);
+                    break;
+                case SfxType.LevelUp:
+                    ApplyDuck(0.45f, 1.10f);
+                    break;
+                case SfxType.Victory:
+                case SfxType.GameOver:
+                    ApplyDuck(0.68f, 0.65f);
+                    break;
+                case SfxType.Lightning:
+                case SfxType.CritHit:
+                    ApplyDuck(0.16f, 2.40f);
+                    break;
+            }
+        }
+
+        private void ApplyDuck(float amount, float recoverySpeed)
+        {
+            if (amount > _musicDuckAmount)
+            {
+                _musicDuckAmount = amount;
+                _musicDuckRecoverySpeed = recoverySpeed;
+            }
         }
 
         public void SetBossMusicIntensity(bool bossActive)
         {
             _bossIntensityTarget = bossActive;
+            if (bossActive && _bossMusicSource != null && _bossMusicSource.clip != null && !_bossMusicSource.isPlaying)
+            {
+                _bossMusicSource.timeSamples = 0;
+                _bossMusicSource.Play();
+            }
         }
 
         public void ToggleMute()
@@ -239,43 +492,98 @@ namespace AshenSanctum
         {
             if (!_initialized) return;
 
-            float dt = Time.unscaledDeltaTime;
-            float target = _bossIntensityTarget ? 1f : 0f;
-            if (!Mathf.Approximately(_bossIntensityBlend, target))
+            float dt = Mathf.Min(0.1f, Time.unscaledDeltaTime);
+
+            // 1. Crossfade Boss Music vs Exploration + Combat Stems
+            float bossTarget = _bossIntensityTarget ? 1f : 0f;
+            if (!Mathf.Approximately(_bossIntensityBlend, bossTarget))
             {
-                _bossIntensityBlend = Mathf.MoveTowards(_bossIntensityBlend, target, dt * 0.55f);
+                float fadeSpeed = _bossIntensityTarget ? 0.65f : 0.85f;
+                _bossIntensityBlend = Mathf.MoveTowards(_bossIntensityBlend, bossTarget, dt * fadeSpeed);
+
+                if (_bossIntensityBlend <= 0.001f && !_bossIntensityTarget && _bossMusicSource != null && _bossMusicSource.isPlaying)
+                {
+                    _bossMusicSource.Stop();
+                }
+            }
+
+            // 2. Smoothly blend dynamic War Percussion stem with Wave + Kill-Streak adrenaline
+            if (_streakPercussionBoost > 0f)
+            {
+                _streakPercussionBoost = Mathf.MoveTowards(_streakPercussionBoost, 0f, dt * 0.14f);
+            }
+
+            bool isModalPaused = GameManager.Instance != null &&
+                                 (GameManager.Instance.CurrentState == GameState.Paused ||
+                                  GameManager.Instance.CurrentState == GameState.LevelUp);
+
+            float desiredCombat = Mathf.Clamp01(_waveCombatTarget + _streakPercussionBoost);
+            if (GameManager.Instance != null && GameManager.Instance.CurrentState == GameState.Title)
+            {
+                desiredCombat = 0.10f;
+            }
+            else if (isModalPaused)
+            {
+                desiredCombat *= 0.45f;
+            }
+
+            _currentCombatBlend = Mathf.MoveTowards(_currentCombatBlend, desiredCombat, dt * 0.55f);
+
+            // 3. Recover sidechain ducking
+            if (_musicDuckAmount > 0f)
+            {
+                _musicDuckAmount = Mathf.MoveTowards(_musicDuckAmount, 0f, dt * _musicDuckRecoverySpeed);
+            }
+
+            // 4. Keep Stem 1 and Stem 2 sample-accurate beat-locked
+            if (_bossIntensityBlend < 0.99f)
+            {
+                EnsureExplorationStemsPlaying();
+                SyncCombatStemToOrchestra();
             }
 
             RefreshSourceVolumes();
-
-            // Subtle dark pitch pulse during Boss fight
-            if (_ambientSource != null)
-            {
-                if (_bossIntensityBlend > 0.01f)
-                {
-                    float pulse = Mathf.Sin(Time.unscaledTime * 2.2f) * 0.018f * _bossIntensityBlend;
-                    _ambientSource.pitch = Mathf.Lerp(1.0f, 0.945f, _bossIntensityBlend) + pulse;
-                }
-                else
-                {
-                    _ambientSource.pitch = 1.0f;
-                }
-            }
         }
 
         private void RefreshSourceVolumes()
         {
-            if (_ambientSource != null)
+            float baseMusicVol = IsMuted ? 0f : Mathf.Clamp01(_masterVolume * _ambientVolume);
+            float duckFactor = 1f - Mathf.Clamp(_musicDuckAmount, 0f, 0.78f);
+
+            // Lower music slightly inside Level-Up / Pause / Summary modals so UI & chimes shine
+            float stateAtten = 1.0f;
+            if (GameManager.Instance != null)
             {
-                float bossGainBoost = Mathf.Lerp(1.0f, 1.24f, _bossIntensityBlend);
-                _ambientSource.volume = IsMuted ? 0f : Mathf.Clamp01(_masterVolume * _ambientVolume * bossGainBoost);
-                _ambientSource.mute = IsMuted;
+                GameState st = GameManager.Instance.CurrentState;
+                if (st == GameState.LevelUp || st == GameState.Paused)
+                {
+                    stateAtten = 0.68f;
+                }
+                else if (st == GameState.Victory || st == GameState.GameOver)
+                {
+                    stateAtten = 0.32f;
+                }
             }
 
-            if (_bossLayerSource != null)
+            float effectiveBus = baseMusicVol * duckFactor * stateAtten;
+            float explorationFade = 1f - _bossIntensityBlend;
+
+            if (_sanctumOrchestraSource != null)
             {
-                _bossLayerSource.volume = IsMuted ? 0f : Mathf.Clamp01(_masterVolume * _ambientVolume * 0.92f * _bossIntensityBlend);
-                _bossLayerSource.mute = IsMuted;
+                _sanctumOrchestraSource.volume = Mathf.Clamp01(effectiveBus * 0.88f * explorationFade);
+                _sanctumOrchestraSource.mute = IsMuted;
+            }
+
+            if (_combatPercussionSource != null)
+            {
+                _combatPercussionSource.volume = Mathf.Clamp01(effectiveBus * 0.82f * _currentCombatBlend * explorationFade);
+                _combatPercussionSource.mute = IsMuted;
+            }
+
+            if (_bossMusicSource != null)
+            {
+                _bossMusicSource.volume = Mathf.Clamp01(effectiveBus * 1.02f * _bossIntensityBlend);
+                _bossMusicSource.mute = IsMuted;
             }
 
             if (_sfxPool != null)
@@ -290,7 +598,7 @@ namespace AshenSanctum
             }
         }
 
-        private AudioSource AcquireSfxSource()
+        private AudioSource AcquireSfxSource(bool highPriority)
         {
             for (int i = 0; i < _sfxPool.Length; i++)
             {
@@ -302,22 +610,75 @@ namespace AshenSanctum
                 }
             }
 
+            // Prefer stealing a lower-priority voice rather than cutting off Boss/Thunder/LevelUp stingers
+            if (highPriority)
+            {
+                for (int i = 0; i < _sfxPool.Length; i++)
+                {
+                    int idx = (_sfxPoolCursor + i) % _sfxPool.Length;
+                    if (_sfxPool[idx] != null && _sfxPool[idx].priority > 80)
+                    {
+                        _sfxPoolCursor = (idx + 1) % _sfxPool.Length;
+                        return _sfxPool[idx];
+                    }
+                }
+            }
+
             AudioSource fallback = _sfxPool[_sfxPoolCursor];
             _sfxPoolCursor = (_sfxPoolCursor + 1) % _sfxPool.Length;
             return fallback;
+        }
+
+        private static bool IsHighPrioritySfx(SfxType type)
+        {
+            switch (type)
+            {
+                case SfxType.LevelUp:
+                case SfxType.WaveThunder:
+                case SfxType.KillStreak:
+                case SfxType.BossSpawn:
+                case SfxType.BossSlam:
+                case SfxType.Victory:
+                case SfxType.GameOver:
+                case SfxType.PlayerHurt:
+                case SfxType.CritHit:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static float GetPerTypeGainMultiplier(SfxType type)
+        {
+            switch (type)
+            {
+                case SfxType.WaveThunder: return 1.15f;
+                case SfxType.BossSpawn: return 1.20f;
+                case SfxType.BossSlam: return 1.18f;
+                case SfxType.CritHit: return 1.08f;
+                case SfxType.Lightning: return 1.05f;
+                case SfxType.KillStreak: return 1.08f;
+                case SfxType.LevelUp: return 1.10f;
+                case SfxType.Hit: return 0.86f;
+                case SfxType.ExpPickup: return 0.78f;
+                default: return 0.96f;
+            }
         }
 
         private static float GetMinInterval(SfxType type)
         {
             switch (type)
             {
-                case SfxType.Hit: return 0.045f;
-                case SfxType.ExpPickup: return 0.040f;
-                case SfxType.EnemyDeath: return 0.055f;
+                case SfxType.Hit: return 0.042f;
+                case SfxType.CritHit: return 0.055f;
+                case SfxType.ExpPickup: return 0.036f;
+                case SfxType.EnemyDeath: return 0.048f;
                 case SfxType.Slash: return 0.040f;
                 case SfxType.BoltCast: return 0.035f;
-                case SfxType.Lightning: return 0.060f;
-                case SfxType.FirePool: return 0.060f;
+                case SfxType.Lightning: return 0.055f;
+                case SfxType.FirePool: return 0.055f;
+                case SfxType.WaveThunder: return 0.350f;
+                case SfxType.KillStreak: return 0.250f;
                 default: return 0f;
             }
         }
@@ -330,6 +691,7 @@ namespace AshenSanctum
                 case SfxType.BossSpawn:
                 case SfxType.Victory:
                 case SfxType.GameOver:
+                case SfxType.KillStreak:
                     return false;
                 default:
                     return true;
@@ -356,631 +718,17 @@ namespace AshenSanctum
             }
         }
 
-        // =====================================================================
-        // PROCEDURAL PCM SOUND EFFECT SYNTHESIZERS (44.1 kHz)
-        // =====================================================================
-
-        private static AudioClip SynthesizeSlash()
+        private static AudioClip BuildFallbackTone(string name, float durationSec, float freqHz, bool seamless)
         {
-            const float dur = 0.26f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-            System.Random rng = new System.Random(101);
-
-            float lp = 0f;
-            float bp = 0f;
-            float phaseRing1 = 0f;
-            float phaseRing2 = 0f;
-
+            int n = Mathf.Max(256, Mathf.RoundToInt(durationSec * SampleRate));
+            float[] samples = new float[n];
             for (int i = 0; i < n; i++)
             {
                 float t = i / (float)SampleRate;
-                float u = t / dur;
-                float env = SmoothAttackDecay(u, 0.07f, 1.8f);
-
-                // Swept metallic wind noise (2400 Hz -> 480 Hz)
-                float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
-                float cutoff = Mathf.Lerp(0.32f, 0.06f, u);
-                lp += cutoff * (noise - lp);
-                bp += (cutoff * 0.45f) * (lp - bp);
-                float whoosh = (lp - bp) * 2.2f;
-
-                // Cold steel scythe shimmer
-                float f1 = Mathf.Lerp(1520f, 760f, u);
-                float f2 = Mathf.Lerp(2380f, 1190f, u);
-                phaseRing1 += 2f * Mathf.PI * f1 / SampleRate;
-                phaseRing2 += 2f * Mathf.PI * f2 / SampleRate;
-                float steel = (Mathf.Sin(phaseRing1) * 0.24f + Mathf.Sin(phaseRing2) * 0.14f) * Mathf.Exp(-t * 14f);
-
-                data[i] = SoftClip((whoosh * 0.72f + steel) * env * 1.15f);
+                float env = seamless ? 0.35f : Mathf.Exp(-t * 10f);
+                samples[i] = Mathf.Sin(2f * Mathf.PI * freqHz * t) * env * 0.5f;
             }
-
-            return BuildClip("SFX_Slash", data);
-        }
-
-        private static AudioClip SynthesizeBoltCast()
-        {
-            const float dur = 0.22f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-            float phase1 = 0f;
-            float phase2 = 0f;
-
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-                float env = SmoothAttackDecay(u, 0.05f, 2.2f);
-
-                float fMain = Mathf.Lerp(940f, 250f, Mathf.Pow(u, 0.65f));
-                float fMod = fMain * 1.5f;
-                phase1 += 2f * Mathf.PI * fMain / SampleRate;
-                phase2 += 2f * Mathf.PI * fMod / SampleRate;
-
-                float fm = Mathf.Sin(phase1 + Mathf.Sin(phase2) * 1.35f * (1f - u));
-                float tri = Mathf.Asin(Mathf.Sin(phase1 * 0.5f)) * 0.35f;
-
-                data[i] = SoftClip((fm * 0.65f + tri) * env * 0.85f);
-            }
-
-            return BuildClip("SFX_BoltCast", data);
-        }
-
-        private static AudioClip SynthesizeLightning()
-        {
-            const float dur = 0.60f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-            System.Random rng = new System.Random(203);
-
-            float rumbleLp = 0f;
-            float subPhase = 0f;
-
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-
-                float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
-
-                // Initial electric whip crack (first 0.12s)
-                float crackEnv = Mathf.Exp(-t * 28f);
-                float crackle = (t < 0.14f && rng.NextDouble() > 0.94) ? noise * 1.6f : noise * 0.65f;
-                float crack = crackle * crackEnv;
-
-                // Deep rolling cathedral thunder rumble
-                rumbleLp += 0.025f * (noise - rumbleLp);
-                float subFreq = Mathf.Lerp(96f, 36f, u);
-                subPhase += 2f * Mathf.PI * subFreq / SampleRate;
-                float thunderEnv = SmoothAttackDecay(u, 0.02f, 1.75f);
-                float rumble = (rumbleLp * 3.8f + Mathf.Sin(subPhase) * 0.55f) * thunderEnv;
-
-                data[i] = SoftClip((crack * 0.95f + rumble * 0.85f) * 1.15f);
-            }
-
-            return BuildClip("SFX_Lightning", data);
-        }
-
-        private static AudioClip SynthesizeFirePool()
-        {
-            const float dur = 0.44f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-            System.Random rng = new System.Random(307);
-
-            float lp = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-
-                // Brief glass vial shatter twinkle (first 0.07s)
-                float glass = 0f;
-                if (t < 0.09f)
-                {
-                    float gEnv = Mathf.Exp(-t * 48f);
-                    glass = (Mathf.Sin(2f * Mathf.PI * 3150f * t) * 0.45f
-                           + Mathf.Sin(2f * Mathf.PI * 4420f * t) * 0.35f
-                           + Mathf.Sin(2f * Mathf.PI * 5610f * t) * 0.20f) * gEnv;
-                }
-
-                // Warm sizzling brimstone ignition roar
-                float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
-                lp += 0.14f * (noise - lp);
-                float pop = (rng.NextDouble() > 0.992) ? noise * 1.3f : 0f;
-                float fireEnv = SmoothAttackDecay(u, 0.08f, 1.5f);
-                float sizzle = (lp * 1.85f + noise * 0.25f + pop) * fireEnv;
-
-                data[i] = SoftClip((glass * 0.65f + sizzle * 0.82f) * 1.05f);
-            }
-
-            return BuildClip("SFX_FirePool", data);
-        }
-
-        private static AudioClip SynthesizeHit()
-        {
-            const float dur = 0.11f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-            System.Random rng = new System.Random(409);
-
-            float phase = 0f;
-            float lp = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-                float env = SmoothAttackDecay(u, 0.04f, 2.6f);
-
-                float freq = Mathf.Lerp(210f, 54f, Mathf.Pow(u, 0.5f));
-                phase += 2f * Mathf.PI * freq / SampleRate;
-                float punch = Mathf.Sin(phase) * 0.85f;
-
-                float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
-                lp += 0.26f * (noise - lp);
-                float snap = lp * Mathf.Exp(-t * 55f) * 0.75f;
-
-                data[i] = SoftClip((punch + snap) * env * 1.25f);
-            }
-
-            return BuildClip("SFX_Hit", data);
-        }
-
-        private static AudioClip SynthesizeEnemyDeath()
-        {
-            const float dur = 0.30f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-            System.Random rng = new System.Random(521);
-
-            float lp = 0f;
-            float phase = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-                float env = SmoothAttackDecay(u, 0.04f, 2.0f);
-
-                // Bone/stone shatter crunch
-                float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
-                lp += 0.18f * (noise - lp);
-                float crunch = lp * Mathf.Exp(-t * 18f) * 1.1f;
-
-                // Descending soul-release shimmer
-                float freq = Mathf.Lerp(620f, 195f, u);
-                phase += 2f * Mathf.PI * freq / SampleRate;
-                float soul = (Mathf.Sin(phase) * 0.45f + Mathf.Sin(phase * 1.498f) * 0.22f) * env;
-
-                data[i] = SoftClip((crunch + soul) * 0.95f);
-            }
-
-            return BuildClip("SFX_EnemyDeath", data);
-        }
-
-        private static AudioClip SynthesizePlayerHurt()
-        {
-            const float dur = 0.28f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-            System.Random rng = new System.Random(613);
-
-            float phaseSub = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-                float env = SmoothAttackDecay(u, 0.03f, 2.1f);
-
-                float fSub = Mathf.Lerp(140f, 42f, u);
-                phaseSub += 2f * Mathf.PI * fSub / SampleRate;
-                float sub = Mathf.Sin(phaseSub) * 0.95f;
-
-                // Dissonant dark minor-second armor impact
-                float clang = (Mathf.Sin(2f * Mathf.PI * 220f * t) + Mathf.Sin(2f * Mathf.PI * 233.1f * t)) * 0.34f * Mathf.Exp(-t * 14f);
-                float grit = (float)(rng.NextDouble() * 2.0 - 1.0) * 0.30f * Mathf.Exp(-t * 24f);
-
-                data[i] = SoftClip((sub + clang + grit) * env * 1.2f);
-            }
-
-            return BuildClip("SFX_PlayerHurt", data);
-        }
-
-        private static AudioClip SynthesizeDash()
-        {
-            const float dur = 0.24f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-            System.Random rng = new System.Random(719);
-
-            float lp = 0f;
-            float bp = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-                float env = Mathf.Sin(u * Mathf.PI);
-
-                float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
-                float cutoff = 0.08f + 0.24f * Mathf.Sin(u * Mathf.PI);
-                lp += cutoff * (noise - lp);
-                bp += (cutoff * 0.4f) * (lp - bp);
-                float wind = (lp - bp) * 2.4f;
-
-                float ghostTone = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(180f, 320f, u) * t) * 0.16f;
-                data[i] = SoftClip((wind + ghostTone) * env * 0.95f);
-            }
-
-            return BuildClip("SFX_Dash", data);
-        }
-
-        private static AudioClip SynthesizeExpPickup()
-        {
-            const float dur = 0.19f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-                float env = SmoothAttackDecay(u, 0.03f, 2.8f);
-
-                // Sparkling D-minor/fifth crystal harmonic chime
-                float s1 = Mathf.Sin(2f * Mathf.PI * 1174.66f * t) * 0.55f; // D6
-                float s2 = Mathf.Sin(2f * Mathf.PI * 1760.00f * t) * 0.30f * Mathf.Exp(-t * 14f); // A6
-                float s3 = Mathf.Sin(2f * Mathf.PI * 2349.32f * t) * 0.18f * Mathf.Exp(-t * 22f); // D7
-
-                data[i] = SoftClip((s1 + s2 + s3) * env * 0.78f);
-            }
-
-            return BuildClip("SFX_ExpPickup", data);
-        }
-
-        private static AudioClip SynthesizeLevelUp()
-        {
-            const float dur = 0.98f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-
-            // Gothic ascending Cathedral Organ & Bell chord: D4 -> A4 -> D5 -> F#5 -> A5
-            float[] notes = new float[] { 293.66f, 440.00f, 587.33f, 739.99f, 880.00f };
-            float[] onsets = new float[] { 0.00f, 0.07f, 0.14f, 0.22f, 0.30f };
-
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float sum = 0f;
-
-                for (int k = 0; k < notes.Length; k++)
-                {
-                    float localT = t - onsets[k];
-                    if (localT < 0f) continue;
-
-                    float localDur = dur - onsets[k];
-                    float u = Mathf.Clamp01(localT / localDur);
-                    float env = SmoothAttackDecay(u, 0.03f, 1.55f);
-
-                    float f = notes[k];
-                    // Rich cathedral pipe organ + bell overtone blend
-                    float voice = Mathf.Sin(2f * Mathf.PI * f * localT) * 0.55f
-                                + Mathf.Sin(2f * Mathf.PI * f * 2f * localT) * 0.26f
-                                + Mathf.Sin(2f * Mathf.PI * f * 3f * localT) * 0.12f
-                                + Mathf.Sin(2f * Mathf.PI * f * 4f * localT) * 0.07f * Mathf.Exp(-localT * 6f);
-                    sum += voice * env * 0.32f;
-                }
-
-                // Deep cathedral pedal D3 foundation
-                float bassEnv = SmoothAttackDecay(t / dur, 0.05f, 1.3f);
-                sum += Mathf.Sin(2f * Mathf.PI * 146.83f * t) * 0.26f * bassEnv;
-
-                data[i] = SoftClip(sum * 0.95f);
-            }
-
-            return BuildClip("SFX_LevelUp", data);
-        }
-
-        private static AudioClip SynthesizeButtonClick()
-        {
-            const float dur = 0.075f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-
-            float phase = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-                float env = SmoothAttackDecay(u, 0.04f, 3.2f);
-
-                float f = Mathf.Lerp(960f, 380f, u);
-                phase += 2f * Mathf.PI * f / SampleRate;
-                float tick = Mathf.Sin(phase) * 0.65f + Mathf.Sin(phase * 2.4f) * 0.25f * Mathf.Exp(-t * 60f);
-
-                data[i] = SoftClip(tick * env * 0.72f);
-            }
-
-            return BuildClip("SFX_ButtonClick", data);
-        }
-
-        private static AudioClip SynthesizeBossSpawn()
-        {
-            const float dur = 1.65f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-
-            // Massive Cathedral Doom Bell (D2) + Dark Brass Archon Horn Swell
-            float[] bellPartials = new float[] { 73.42f, 146.83f, 174.61f, 220.00f, 293.66f, 355.0f };
-            float[] bellAmps = new float[] { 0.55f, 0.42f, 0.34f, 0.26f, 0.18f, 0.12f };
-            float[] bellDecays = new float[] { 1.2f, 1.7f, 2.2f, 2.8f, 3.6f, 4.5f };
-
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-
-                // Cathedral bronze bell strike
-                float bell = 0f;
-                float attack = Mathf.Clamp01(t / 0.012f);
-                for (int p = 0; p < bellPartials.Length; p++)
-                {
-                    bell += Mathf.Sin(2f * Mathf.PI * bellPartials[p] * t) * bellAmps[p] * Mathf.Exp(-t * bellDecays[p]);
-                }
-                bell *= attack;
-
-                // Menacing low dark brass / sub-bass horn swell (D1 + A1 + gritty tritone harmonics)
-                float hornEnv = SmoothAttackDecay(u, 0.18f, 1.35f);
-                float horn = Mathf.Sin(2f * Mathf.PI * 36.71f * t) * 0.65f
-                           + Mathf.Sin(2f * Mathf.PI * 55.00f * t) * 0.35f
-                           + SawApprox(73.42f * t) * 0.24f
-                           + SawApprox(103.83f * t) * 0.12f; // G#2 ominous tritone tension
-
-                float tailFade = 1f - Mathf.SmoothStep(0.88f, 1.0f, u);
-                data[i] = SoftClip((bell * 0.75f + horn * hornEnv * 0.68f) * tailFade * 1.10f);
-            }
-
-            return BuildClip("SFX_BossSpawn", data);
-        }
-
-        private static AudioClip SynthesizeVictory()
-        {
-            const float dur = 1.50f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-
-            // Triumphant Gothic Sanctum Resolution (D Major Cathedral Organ & Chimes)
-            float[] notes = new float[] { 146.83f, 220.00f, 293.66f, 369.99f, 440.00f, 587.33f };
-            float[] onsets = new float[] { 0.00f, 0.04f, 0.12f, 0.22f, 0.32f, 0.44f };
-
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-                float sum = 0f;
-
-                for (int k = 0; k < notes.Length; k++)
-                {
-                    float lt = t - onsets[k];
-                    if (lt < 0f) continue;
-
-                    float env = SmoothAttackDecay(lt / (dur - onsets[k]), 0.04f, 1.25f);
-                    float f = notes[k];
-                    float vib = 1f + Mathf.Sin(lt * 5.2f) * 0.003f;
-                    float organ = Mathf.Sin(2f * Mathf.PI * f * vib * lt) * 0.55f
-                                + Mathf.Sin(2f * Mathf.PI * f * 2f * lt) * 0.25f
-                                + Mathf.Sin(2f * Mathf.PI * f * 3f * lt) * 0.10f;
-                    sum += organ * env * 0.28f;
-                }
-
-                float endFade = 1f - Mathf.SmoothStep(0.85f, 1.0f, u);
-                data[i] = SoftClip(sum * endFade * 1.05f);
-            }
-
-            return BuildClip("SFX_Victory", data);
-        }
-
-        private static AudioClip SynthesizeGameOver()
-        {
-            const float dur = 1.55f;
-            int n = Mathf.RoundToInt(dur * SampleRate);
-            float[] data = new float[n];
-
-            // Somber tolling funeral bell + descending D minor organ lament (F3 -> E3 -> D3)
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float u = t / dur;
-
-                // Deep funeral bell strike at t = 0
-                float bellAttack = Mathf.Clamp01(t / 0.015f);
-                float bell = (Mathf.Sin(2f * Mathf.PI * 146.83f * t) * 0.45f
-                            + Mathf.Sin(2f * Mathf.PI * 174.61f * t) * 0.32f
-                            + Mathf.Sin(2f * Mathf.PI * 293.66f * t) * 0.20f)
-                            * Mathf.Exp(-t * 2.1f) * bellAttack;
-
-                // Descending somber organ voices
-                float melodyFreq = (t < 0.48f) ? 174.61f : (t < 0.96f ? 164.81f : 146.83f); // F3 -> E3 -> D3
-                float organEnv = SmoothAttackDecay(u, 0.08f, 1.2f);
-                float lament = (Mathf.Sin(2f * Mathf.PI * 73.42f * t) * 0.42f
-                              + Mathf.Sin(2f * Mathf.PI * melodyFreq * t) * 0.32f
-                              + Mathf.Sin(2f * Mathf.PI * melodyFreq * 2f * t) * 0.12f) * organEnv;
-
-                float endFade = 1f - Mathf.SmoothStep(0.84f, 1.0f, u);
-                data[i] = SoftClip((bell * 0.72f + lament * 0.75f) * endFade);
-            }
-
-            return BuildClip("SFX_GameOver", data);
-        }
-
-        // =====================================================================
-        // SEAMLESS LOOPING GOTHIC AMBIENT DRONE & BOSS PULSE LAYER
-        // =====================================================================
-
-        private static AudioClip SynthesizeGothicAmbientDrone(float durationSec)
-        {
-            int n = Mathf.RoundToInt(durationSec * SampleRate);
-            float[] data = new float[n];
-
-            // Quantize every frequency to exact integer cycles per loop so seam is 100% click-free!
-            float fD1 = QuantizeLoopFreq(36.71f, durationSec);
-            float fD2 = QuantizeLoopFreq(73.42f, durationSec);
-            float fA2 = QuantizeLoopFreq(110.00f, durationSec);
-            float fD3 = QuantizeLoopFreq(146.83f, durationSec);
-            float fF3 = QuantizeLoopFreq(174.61f, durationSec);
-            float fA3 = QuantizeLoopFreq(220.00f, durationSec);
-
-            float lfoSlow = QuantizeLoopFreq(0.25f, durationSec);
-            float lfoMid = QuantizeLoopFreq(0.50f, durationSec);
-
-            // Generate filtered cathedral wind buffer and crossfade ends for seamless wrap
-            float[] wind = GenerateSeamlessFilteredNoise(n, 0.012f, 901);
-
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float breatheA = 0.78f + 0.22f * Mathf.Sin(2f * Mathf.PI * lfoSlow * t);
-                float breatheB = 0.70f + 0.30f * Mathf.Cos(2f * Mathf.PI * lfoMid * t);
-
-                // Dark Gothic Cathedral Organ Pad in D Minor
-                float pedal = Mathf.Sin(2f * Mathf.PI * fD1 * t) * 0.36f
-                            + Mathf.Sin(2f * Mathf.PI * fD2 * t) * 0.30f;
-
-                float fifth = Mathf.Sin(2f * Mathf.PI * fA2 * t) * 0.22f * breatheA
-                            + Mathf.Sin(2f * Mathf.PI * fD3 * t) * 0.14f * breatheB;
-
-                float eerieMinor = Mathf.Sin(2f * Mathf.PI * fF3 * t) * 0.11f * breatheB
-                                 + Mathf.Sin(2f * Mathf.PI * fA3 * t) * 0.06f * breatheA;
-
-                float sample = (pedal + fifth + eerieMinor) * 0.72f + wind[i] * 0.42f;
-                data[i] = SoftClip(sample);
-            }
-
-            return BuildClip("AMB_GothicOrganDrone", data);
-        }
-
-        private static AudioClip SynthesizeBossPulseLayer(float durationSec)
-        {
-            int n = Mathf.RoundToInt(durationSec * SampleRate);
-            float[] data = new float[n];
-
-            // 8 war-drum heartbeat beats across 4.0s (120 BPM) + menacing low D/Eb tension bass
-            float fD1 = QuantizeLoopFreq(36.71f, durationSec);
-            float fD2 = QuantizeLoopFreq(73.42f, durationSec);
-            float fEb2 = QuantizeLoopFreq(77.78f, durationSec);
-
-            const int beats = 8;
-            float beatDur = durationSec / beats;
-            float drumPhase = 0f;
-            int prevBeatIdx = -1;
-
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)SampleRate;
-                float beatPos = (t % beatDur) / beatDur; // 0..1 inside each 0.5s beat
-                int beatIdx = Mathf.FloorToInt(t / beatDur) % beats;
-                if (beatIdx != prevBeatIdx)
-                {
-                    drumPhase = 0f;
-                    prevBeatIdx = beatIdx;
-                }
-
-                // Deep rhythmic gothic war drum thump (accented on beats 0, 3, 4, 6)
-                float accent = (beatIdx == 0 || beatIdx == 4) ? 1.0f : ((beatIdx == 3 || beatIdx == 6) ? 0.72f : 0.45f);
-                float drumEnv = Mathf.Exp(-beatPos * 10.5f) * Mathf.Clamp01(beatPos * 40f);
-                float drumFreq = Mathf.Lerp(96f, 38f, Mathf.Pow(beatPos, 0.42f));
-                drumPhase += 2f * Mathf.PI * drumFreq / SampleRate;
-                float drum = Mathf.Sin(drumPhase) * drumEnv * accent * 0.68f;
-
-                // Dark pulsing brass drone shifting tension on second half of 4s bar
-                float tensionBlend = 0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * (t / durationSec));
-                float brass = (SawApprox(fD1 * t) * 0.30f
-                             + SawApprox(fD2 * t) * 0.22f * (1f - tensionBlend * 0.4f)
-                             + SawApprox(fEb2 * t) * 0.18f * tensionBlend) * (0.65f + 0.35f * drumEnv);
-
-                data[i] = SoftClip((drum + brass) * 0.90f);
-            }
-
-            return BuildClip("AMB_BossEclipsePulse", data);
-        }
-
-        // =====================================================================
-        // DSP MATH UTILITIES
-        // =====================================================================
-
-        private static float QuantizeLoopFreq(float targetHz, float loopSeconds)
-        {
-            float cycles = Mathf.Max(1f, Mathf.Round(targetHz * loopSeconds));
-            return cycles / loopSeconds;
-        }
-
-        private static float[] GenerateSeamlessFilteredNoise(int length, float cutoff, int seed)
-        {
-            System.Random rng = new System.Random(seed);
-            int pad = Mathf.Min(length / 4, SampleRate / 2);
-            float[] raw = new float[length + pad];
-            float lp = 0f;
-
-            for (int i = 0; i < raw.Length; i++)
-            {
-                float r = (float)(rng.NextDouble() * 2.0 - 1.0);
-                lp += cutoff * (r - lp);
-                raw[i] = lp * 3.5f;
-            }
-
-            float[] looped = new float[length];
-            for (int i = 0; i < length; i++)
-            {
-                looped[i] = raw[i];
-            }
-
-            // Equal-power crossfade overlap at loop seam
-            for (int i = 0; i < pad; i++)
-            {
-                float w = i / (float)pad;
-                looped[i] = looped[i] * w + raw[length + i] * (1f - w);
-            }
-
-            return looped;
-        }
-
-        private static float SmoothAttackDecay(float u, float attackFrac, float decayPower)
-        {
-            u = Mathf.Clamp01(u);
-            if (u < attackFrac)
-            {
-                return u / Mathf.Max(0.001f, attackFrac);
-            }
-            float d = (u - attackFrac) / Mathf.Max(0.001f, 1f - attackFrac);
-            return Mathf.Pow(1f - d, decayPower);
-        }
-
-        private static float SawApprox(float cycles)
-        {
-            // Band-limited smooth warm saw approximation (3 harmonics)
-            float rad = 2f * Mathf.PI * cycles;
-            return Mathf.Sin(rad) * 0.63f - Mathf.Sin(rad * 2f) * 0.31f + Mathf.Sin(rad * 3f) * 0.18f;
-        }
-
-        private static float SoftClip(float x)
-        {
-            // Smooth musical saturation preventing harsh digital clipping
-            return (float)Math.Tanh(x);
-        }
-
-        private static AudioClip BuildClip(string clipName, float[] samples)
-        {
-            // Apply ultra-short 2ms click-guard ramp on start & end for non-loop clips (harmless on seamless loops too)
-            int ramp = Mathf.Min(88, samples.Length / 8);
-            if (!clipName.StartsWith("AMB_"))
-            {
-                for (int i = 0; i < ramp; i++)
-                {
-                    float w = i / (float)ramp;
-                    samples[i] *= w;
-                    samples[samples.Length - 1 - i] *= w;
-                }
-            }
-
-            AudioClip clip = AudioClip.Create(clipName, samples.Length, 1, SampleRate, false);
+            AudioClip clip = AudioClip.Create(name, n, 1, SampleRate, false);
             clip.SetData(samples, 0);
             return clip;
         }

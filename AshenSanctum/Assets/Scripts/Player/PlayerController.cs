@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace AshenSanctum
@@ -18,7 +19,7 @@ namespace AshenSanctum
         private const float DashInvulnerabilityDuration = 0.30f;
         private const float HitKnockbackImpulse = 6.5f;
         private const float KnockbackDecayRate = 43f;
-        private const float DashTrailInterval = 0.045f;
+        private const float DashTrailInterval = 0.042f;
         private const float TurnSpeed = 16f;
 
         private Vector3 _dashDirection;
@@ -286,19 +287,35 @@ namespace AshenSanctum
                 Animator.SetDashVisual(true);
             }
 
+            Quaternion dashRot = Quaternion.LookRotation(_dashDirection, Vector3.up);
             GameEvents.RaisePlaySfx(SfxType.Dash, 1f);
+            GameEvents.RaiseSpawnVfx(
+                VfxType.DashShockwave,
+                transform.position + Vector3.up * 0.6f,
+                dashRot,
+                1.15f
+            );
             GameEvents.RaiseSpawnVfx(
                 VfxType.DashTrail,
                 transform.position + Vector3.up * 0.8f,
-                Quaternion.LookRotation(_dashDirection, Vector3.up),
+                dashRot,
                 1.05f
             );
+            GameEvents.RaiseSpawnVfx(
+                VfxType.DashAfterimage,
+                transform.position,
+                transform.rotation,
+                1.0f
+            );
+            GameEvents.RaiseCameraFovPunch(-2.5f, 0.22f);
+            GameEvents.RaiseCameraShake(0.14f, 0.12f);
             GameEvents.RaisePlayerDashCooldownChanged(_dashCooldownRemaining, cooldown);
         }
 
         private void UpdateMovementAndRotation(Vector3 moveInput, float dt)
         {
             Vector3 displacement = Vector3.zero;
+            bool dashFinishedThisFrame = false;
 
             if (IsDashing)
             {
@@ -316,11 +333,18 @@ namespace AshenSanctum
                         Quaternion.LookRotation(_dashDirection, Vector3.up),
                         0.9f
                     );
+                    GameEvents.RaiseSpawnVfx(
+                        VfxType.DashAfterimage,
+                        transform.position,
+                        transform.rotation,
+                        1.0f
+                    );
                 }
 
                 if (_dashRemaining <= 0f)
                 {
                     IsDashing = false;
+                    dashFinishedThisFrame = true;
                     if (Animator != null)
                     {
                         Animator.SetDashVisual(false);
@@ -359,10 +383,61 @@ namespace AshenSanctum
                     : Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-TurnSpeed * dt));
             }
 
+            if (dashFinishedThisFrame)
+            {
+                ReleaseShadowWakePulse();
+            }
+
             if (Animator != null)
             {
                 float speedRatio = IsDashing ? 1.5f : Mathf.Clamp01(moveInput.magnitude);
                 Animator.SetMoveSpeedRatio(speedRatio);
+            }
+        }
+
+        private void ReleaseShadowWakePulse()
+        {
+            Vector3 origin = transform.position;
+            Vector3 forward = _dashDirection.sqrMagnitude > 0.001f ? _dashDirection : FacingDirection;
+            if (forward.sqrMagnitude < 0.001f)
+            {
+                forward = Vector3.forward;
+            }
+
+            GameEvents.RaiseSpawnVfx(
+                VfxType.DashShockwave,
+                origin + Vector3.up * 0.6f,
+                Quaternion.LookRotation(forward, Vector3.up),
+                0.85f
+            );
+
+            if (WaveDirector.Instance == null)
+            {
+                return;
+            }
+
+            float wakeDamage = 4f * (Stats != null ? Stats.DamageMultiplier : 1f);
+            List<EnemyController> nearby = WaveDirector.Instance.FindEnemiesInRadius(origin, 2.1f);
+            for (int i = 0; i < nearby.Count; i++)
+            {
+                EnemyController enemy = nearby[i];
+                if (enemy == null || enemy.IsDead)
+                {
+                    continue;
+                }
+
+                Vector3 dir = enemy.transform.position - origin;
+                dir.y = 0f;
+                if (dir.sqrMagnitude < 0.001f)
+                {
+                    dir = forward;
+                }
+                else
+                {
+                    dir.Normalize();
+                }
+
+                enemy.TakeDamage(wakeDamage, dir, 6.5f);
             }
         }
     }

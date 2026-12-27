@@ -103,8 +103,22 @@ namespace AshenSanctum
         private float _bannerTotalDuration;
         private Image _damageVignette;
         private Image _healVignette;
+        private Image _stormFlashOverlay;
         private float _damageFlashAlpha;
         private float _healFlashAlpha;
+        private float _stormFlashIntensity;
+        private Color _stormFlashColor = new Color(0.72f, 0.82f, 1.0f, 1f);
+
+        // Fiery Kill-Streak Combo Badge
+        private GameObject _comboRoot;
+        private RectTransform _comboRect;
+        private Image _comboBorderImage;
+        private Image _comboTopStripe;
+        private Image _comboGlowWash;
+        private Text _comboCountText;
+        private Text _comboTierText;
+        private float _comboScale = 1f;
+        private int _currentComboStreak;
 
         // Level-Up modal
         private Text _levelUpHeaderText;
@@ -216,8 +230,21 @@ namespace AshenSanctum
 
             _damageFlashAlpha = 0f;
             _healFlashAlpha = 0f;
+            _stormFlashIntensity = 0f;
             SetImageAlpha(_damageVignette, 0f);
             SetImageAlpha(_healVignette, 0f);
+            SetImageAlpha(_stormFlashOverlay, 0f);
+
+            _comboScale = 1f;
+            _currentComboStreak = 0;
+            if (_comboRect != null)
+            {
+                _comboRect.localScale = Vector3.one;
+            }
+            if (_comboRoot != null)
+            {
+                _comboRoot.SetActive(false);
+            }
 
             _targetHpFill = 1f;
             _currentHpRatio = 1f;
@@ -320,7 +347,7 @@ namespace AshenSanctum
                 }
             }
 
-            // Damage & Heal edge flash decay
+            // Damage, Heal & Storm Lightning flash decay
             if (_damageFlashAlpha > 0f)
             {
                 _damageFlashAlpha = Mathf.Max(0f, _damageFlashAlpha - dt * 1.85f);
@@ -330,6 +357,35 @@ namespace AshenSanctum
             {
                 _healFlashAlpha = Mathf.Max(0f, _healFlashAlpha - dt * 1.4f);
                 SetImageAlpha(_healVignette, _healFlashAlpha);
+            }
+            if (_stormFlashIntensity > 0f)
+            {
+                _stormFlashIntensity = Mathf.Max(0f, _stormFlashIntensity - dt * 2.8f);
+                if (_stormFlashOverlay != null)
+                {
+                    _stormFlashOverlay.color = new Color(
+                        _stormFlashColor.r,
+                        _stormFlashColor.g,
+                        _stormFlashColor.b,
+                        0.28f * _stormFlashIntensity);
+                }
+            }
+
+            // Fiery Kill-Streak Combo punch decay & ember shimmer
+            if (_comboRoot != null && _comboRoot.activeSelf && _comboRect != null)
+            {
+                if (_comboScale > 1.0005f)
+                {
+                    _comboScale = Mathf.MoveTowards(_comboScale, 1.0f, dt * 1.85f);
+                    _comboRect.localScale = new Vector3(_comboScale, _comboScale, 1f);
+                }
+
+                if (_comboGlowWash != null)
+                {
+                    float firePulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 8.5f);
+                    float baseWash = _currentComboStreak >= 50 ? 0.24f : (_currentComboStreak >= 25 ? 0.18f : 0.12f);
+                    SetImageAlpha(_comboGlowWash, baseWash + 0.09f * firePulse);
+                }
             }
 
             // Banner announcement animation
@@ -393,6 +449,9 @@ namespace AshenSanctum
             GameEvents.OnBossDefeated += HandleBossDefeated;
             GameEvents.OnBannerAnnouncement += HandleBannerAnnouncement;
             GameEvents.OnLoadoutChanged += HandleLoadoutChanged;
+            GameEvents.OnWaveChanged += HandleWaveChanged;
+            GameEvents.OnArenaLightningFlash += HandleArenaLightningFlash;
+            GameEvents.OnKillStreakUpdated += HandleKillStreakUpdated;
 
             _isSubscribed = true;
         }
@@ -420,6 +479,9 @@ namespace AshenSanctum
             GameEvents.OnBossDefeated -= HandleBossDefeated;
             GameEvents.OnBannerAnnouncement -= HandleBannerAnnouncement;
             GameEvents.OnLoadoutChanged -= HandleLoadoutChanged;
+            GameEvents.OnWaveChanged -= HandleWaveChanged;
+            GameEvents.OnArenaLightningFlash -= HandleArenaLightningFlash;
+            GameEvents.OnKillStreakUpdated -= HandleKillStreakUpdated;
 
             _isSubscribed = false;
         }
@@ -669,6 +731,165 @@ namespace AshenSanctum
             RefreshLoadoutChips();
         }
 
+        private void HandleWaveChanged(int waveIndex)
+        {
+            if (_waveText == null)
+            {
+                return;
+            }
+
+            int safeWave = Mathf.Max(1, waveIndex);
+            string waveName = (WaveDirector.Instance != null && !string.IsNullOrEmpty(WaveDirector.Instance.CurrentWaveName))
+                ? WaveDirector.Instance.CurrentWaveName
+                : "THE STIRRING CRYPT";
+
+            _lastDisplayedWaveIndex = safeWave;
+            _lastDisplayedWaveName = waveName;
+            _waveText.text = string.Format("WAVE {0} — {1}", safeWave, waveName.ToUpperInvariant());
+            _waveText.color = safeWave >= 4 ? GothicUIBuilder.BloodGlow : GothicUIBuilder.AntiqueGold;
+        }
+
+        private void HandleArenaLightningFlash(float intensity01, Color flashColor)
+        {
+            if (_stormFlashOverlay == null)
+            {
+                return;
+            }
+
+            float clamped = Mathf.Clamp01(intensity01);
+            if (clamped <= 0.001f)
+            {
+                return;
+            }
+
+            if (clamped >= _stormFlashIntensity)
+            {
+                _stormFlashIntensity = clamped;
+                _stormFlashColor = flashColor;
+            }
+            else
+            {
+                _stormFlashColor = Color.Lerp(_stormFlashColor, flashColor, 0.5f);
+                _stormFlashIntensity = Mathf.Clamp01(_stormFlashIntensity + clamped * 0.35f);
+            }
+
+            _stormFlashOverlay.color = new Color(
+                _stormFlashColor.r,
+                _stormFlashColor.g,
+                _stormFlashColor.b,
+                0.28f * _stormFlashIntensity);
+        }
+
+        private void HandleKillStreakUpdated(int streakCount, string tierTitle)
+        {
+            _currentComboStreak = streakCount;
+            if (_comboRoot == null || _comboRect == null)
+            {
+                return;
+            }
+
+            if (streakCount < 5)
+            {
+                _comboScale = 1f;
+                _comboRect.localScale = Vector3.one;
+                _comboRoot.SetActive(false);
+                return;
+            }
+
+            if (!_comboRoot.activeSelf)
+            {
+                _comboRoot.SetActive(true);
+            }
+
+            if (_comboCountText != null)
+            {
+                _comboCountText.text = streakCount + "x";
+            }
+
+            string resolvedTier = !string.IsNullOrEmpty(tierTitle)
+                ? tierTitle.ToUpperInvariant()
+                : ResolveFallbackComboTierTitle(streakCount);
+
+            if (_comboTierText != null)
+            {
+                _comboTierText.text = resolvedTier;
+            }
+
+            ApplyComboTierStyling(streakCount);
+
+            _comboScale = 1.28f;
+            _comboRect.localScale = new Vector3(1.28f, 1.28f, 1f);
+        }
+
+        private static string ResolveFallbackComboTierTitle(int streakCount)
+        {
+            if (streakCount >= 100) return "ECLIPSE GOD!";
+            if (streakCount >= 50)  return "SLAUGHTER!";
+            if (streakCount >= 25)  return "CARNAGE!";
+            if (streakCount >= 10)  return "BLOOD STREAK";
+            return "KILL STREAK";
+        }
+
+        private void ApplyComboTierStyling(int streakCount)
+        {
+            Color countCol;
+            Color tierCol;
+            Color borderCol;
+            Color stripeCol;
+            Color washCol;
+
+            if (streakCount >= 100)
+            {
+                countCol = GothicUIBuilder.HolyGold;
+                tierCol = GothicUIBuilder.SoulCyan;
+                borderCol = GothicUIBuilder.HolyGold;
+                stripeCol = GothicUIBuilder.SoulCyan;
+                washCol = GothicUIBuilder.BloodGlow;
+            }
+            else if (streakCount >= 50)
+            {
+                countCol = GothicUIBuilder.HolyGold;
+                tierCol = GothicUIBuilder.BloodGlow;
+                borderCol = GothicUIBuilder.BloodGlow;
+                stripeCol = GothicUIBuilder.HolyGold;
+                washCol = GothicUIBuilder.BloodGlow;
+            }
+            else if (streakCount >= 25)
+            {
+                Color brimstone = new Color(1.0f, 0.54f, 0.16f, 1.0f);
+                countCol = brimstone;
+                tierCol = GothicUIBuilder.HolyGold;
+                borderCol = GothicUIBuilder.BloodGlow;
+                stripeCol = brimstone;
+                washCol = new Color(1.0f, 0.35f, 0.10f, 1.0f);
+            }
+            else if (streakCount >= 10)
+            {
+                countCol = GothicUIBuilder.HolyGold;
+                tierCol = GothicUIBuilder.BloodGlow;
+                borderCol = GothicUIBuilder.AntiqueGold;
+                stripeCol = GothicUIBuilder.BloodGlow;
+                washCol = GothicUIBuilder.DriedCrimson;
+            }
+            else
+            {
+                countCol = GothicUIBuilder.ParchmentIvory;
+                tierCol = GothicUIBuilder.AntiqueGold;
+                borderCol = GothicUIBuilder.MutedGold;
+                stripeCol = GothicUIBuilder.AntiqueGold;
+                washCol = GothicUIBuilder.DriedCrimson;
+            }
+
+            if (_comboCountText != null) _comboCountText.color = countCol;
+            if (_comboTierText != null) _comboTierText.color = tierCol;
+            if (_comboBorderImage != null) _comboBorderImage.color = borderCol;
+            if (_comboTopStripe != null) _comboTopStripe.color = stripeCol;
+            if (_comboGlowWash != null)
+            {
+                _comboGlowWash.color = new Color(washCol.r, washCol.g, washCol.b, 0.22f);
+            }
+        }
+
         // =====================================================================
         // Screen Construction
         // =====================================================================
@@ -873,6 +1094,23 @@ namespace AshenSanctum
                 new Vector2(0f, -12f),
                 new Vector2(-36f, -34f));
             controlsBody.lineSpacing = 1.25f;
+
+            // Title Screen Build Version Stamp
+            Text versionLabel = GothicUIBuilder.CreateText(
+                titleSafeRt,
+                "VersionLabel",
+                "v0.2.0 — BLOOD ECLIPSE OVERDRIVE",
+                13,
+                GothicUIBuilder.MutedGold,
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            GothicUIBuilder.SetRect(
+                versionLabel.rectTransform,
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(0f, 12f),
+                new Vector2(560f, 22f));
         }
 
         private void BuildHudScreen(Transform root)
@@ -904,6 +1142,16 @@ namespace AshenSanctum
                 new Color(GothicUIBuilder.HealGreen.r, GothicUIBuilder.HealGreen.g, GothicUIBuilder.HealGreen.b, 0f),
                 false);
             GothicUIBuilder.StretchFill(_healVignette.rectTransform);
+
+            // Full-screen non-blocking Storm Lightning Flash overlay (edge-to-edge)
+            _stormFlashOverlay = GothicUIBuilder.CreateImage(
+                hudRt,
+                "StormFlashOverlay",
+                GothicUIBuilder.GetWhiteSprite(),
+                new Color(0.72f, 0.82f, 1.0f, 0f),
+                false);
+            _stormFlashOverlay.raycastTarget = false;
+            GothicUIBuilder.StretchFill(_stormFlashOverlay.rectTransform);
 
             // Safe-Area container for all interactive HUD widgets & Touch Controls
             // (Keeps edge-to-edge vignettes full screen while protecting against Notch / Dynamic Island / Home Bar)
@@ -1248,6 +1496,9 @@ namespace AshenSanctum
                 new Vector2(-24f, -74f),
                 new Vector2(98f, 42f));
 
+            // Fiery Animated Kill-Streak Combo Badge (Top-Right below Mute/Pause buttons; zero overlap)
+            BuildKillStreakComboBadge(safeAreaRt);
+
             // -----------------------------------------------------------------
             // CENTER-TOP: Dramatic Announcement Banner
             // -----------------------------------------------------------------
@@ -1341,6 +1592,119 @@ namespace AshenSanctum
                 GothicUIBuilder.ParchmentIvory,
                 TextAnchor.MiddleCenter,
                 FontStyle.Bold);
+        }
+
+        private void BuildKillStreakComboBadge(Transform safeAreaRt)
+        {
+            RectTransform comboBox = GothicUIBuilder.CreateBorderedBox(
+                safeAreaRt,
+                "KillStreakComboBadge",
+                GothicUIBuilder.PanelDeepObsidian,
+                GothicUIBuilder.AntiqueGold,
+                2f,
+                new Vector2(212f, 80f));
+            GothicUIBuilder.SetRect(
+                comboBox,
+                new Vector2(1f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(-142f, -174f),
+                new Vector2(212f, 80f));
+
+            _comboRoot = comboBox.gameObject;
+            _comboRect = comboBox;
+            _comboBorderImage = comboBox.GetComponent<Image>();
+            if (_comboBorderImage != null)
+            {
+                _comboBorderImage.raycastTarget = false;
+            }
+
+            _comboGlowWash = GothicUIBuilder.CreateImage(
+                comboBox,
+                "ComboGlowWash",
+                GothicUIBuilder.GetVerticalBandSprite(),
+                new Color(GothicUIBuilder.BloodGlow.r, GothicUIBuilder.BloodGlow.g, GothicUIBuilder.BloodGlow.b, 0.18f),
+                false);
+            GothicUIBuilder.StretchFill(_comboGlowWash.rectTransform, 3f);
+
+            _comboTopStripe = GothicUIBuilder.CreateImage(
+                comboBox,
+                "ComboTopStripe",
+                GothicUIBuilder.GetWhiteSprite(),
+                GothicUIBuilder.HolyGold,
+                false);
+            GothicUIBuilder.SetRect(
+                _comboTopStripe.rectTransform,
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -2f),
+                new Vector2(-4f, 4f));
+
+            Image leftPip = GothicUIBuilder.CreateImage(
+                comboBox,
+                "LeftComboPip",
+                GothicUIBuilder.GetDiamondSprite(),
+                GothicUIBuilder.BloodGlow,
+                false);
+            GothicUIBuilder.SetRect(
+                leftPip.rectTransform,
+                new Vector2(0f, 0.5f),
+                new Vector2(0f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(18f, 6f),
+                new Vector2(11f, 11f));
+
+            Image rightPip = GothicUIBuilder.CreateImage(
+                comboBox,
+                "RightComboPip",
+                GothicUIBuilder.GetDiamondSprite(),
+                GothicUIBuilder.BloodGlow,
+                false);
+            GothicUIBuilder.SetRect(
+                rightPip.rectTransform,
+                new Vector2(1f, 0.5f),
+                new Vector2(1f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                new Vector2(-18f, 6f),
+                new Vector2(11f, 11f));
+
+            _comboCountText = GothicUIBuilder.CreateText(
+                comboBox,
+                "ComboCountText",
+                "10x",
+                32,
+                GothicUIBuilder.HolyGold,
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            GothicUIBuilder.SetRect(
+                _comboCountText.rectTransform,
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(0.5f, 1f),
+                new Vector2(0f, -5f),
+                new Vector2(-34f, 44f));
+            Outline comboOutline = _comboCountText.gameObject.AddComponent<Outline>();
+            comboOutline.effectColor = new Color(0.36f, 0.04f, 0.08f, 0.90f);
+            comboOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            _comboTierText = GothicUIBuilder.CreateText(
+                comboBox,
+                "ComboTierText",
+                "BLOOD STREAK",
+                13,
+                GothicUIBuilder.BloodGlow,
+                TextAnchor.MiddleCenter,
+                FontStyle.Bold);
+            GothicUIBuilder.SetRect(
+                _comboTierText.rectTransform,
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(0.5f, 0f),
+                new Vector2(0f, 7f),
+                new Vector2(-14f, 24f));
+
+            _comboRoot.SetActive(false);
         }
 
         private void BuildLoadoutChipPool(Transform hudRoot)

@@ -58,13 +58,19 @@ namespace AshenSanctum
             // 3. Initialize shared procedural materials & textures
             MaterialPalette.Initialize();
 
-            // 4. Ensure Main Camera, AudioListener & IsometricCamera exist
+            // 4. Ensure Main Camera, AudioListener, IsometricCamera & GothicPostProcessing exist
             Camera mainCam = EnsureMainCamera();
             EnsureAudioListener(mainCam.gameObject);
             IsometricCamera isoCam = mainCam.GetComponent<IsometricCamera>();
             if (isoCam == null)
             {
                 isoCam = mainCam.gameObject.AddComponent<IsometricCamera>();
+            }
+
+            GothicPostProcessing postProcessing = mainCam.GetComponent<GothicPostProcessing>();
+            if (postProcessing == null)
+            {
+                mainCam.gameObject.AddComponent<GothicPostProcessing>();
             }
 
             // 5. Build Gothic Arena courtyard, pillars, braziers & lighting
@@ -85,9 +91,12 @@ namespace AshenSanctum
             FloatingTextManager floatingTextManager = floatingTextObj.AddComponent<FloatingTextManager>();
             floatingTextManager.Initialize();
 
-            // 8. Create GameManager
+            // 8. Create GameManager & CombatJuiceManager
             GameObject gameManagerObj = new GameObject("GameManager");
             GameManager gameManager = gameManagerObj.AddComponent<GameManager>();
+
+            GameObject combatJuiceObj = new GameObject("CombatJuiceManager");
+            combatJuiceObj.AddComponent<CombatJuiceManager>();
 
             // 9. Spawn & initialize Player (Ashen Warden) at courtyard center
             GameObject playerObj = new GameObject("Player");

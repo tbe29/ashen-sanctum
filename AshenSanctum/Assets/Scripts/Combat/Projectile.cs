@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace AshenSanctum
 {
@@ -45,6 +46,95 @@ namespace AshenSanctum
         // Tracking
         private readonly HashSet<EnemyController> _hitEnemies = new HashSet<EnemyController>();
         private EnemyController _homingTarget;
+        private TrailRenderer _trailRenderer;
+        private bool _fxAttached;
+
+        private static Material _sharedTrailMaterial;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticTrailCache()
+        {
+            _sharedTrailMaterial = null;
+        }
+
+        public static Material GetSharedTrailMaterial()
+        {
+            if (_sharedTrailMaterial == null)
+            {
+                MaterialPalette.Initialize();
+                _sharedTrailMaterial = MaterialPalette.CreateTransparentSolidMaterial(Color.white, true);
+                _sharedTrailMaterial.name = "Shared_GothicRibbonTrail_Additive";
+                _sharedTrailMaterial.renderQueue = 3005;
+            }
+            return _sharedTrailMaterial;
+        }
+
+        public static TrailRenderer AttachGothicTrailAndLight(
+            Transform parent,
+            Color primaryColor,
+            Color tailColor,
+            float trailTime,
+            float startWidth,
+            Vector3 localTrailOffset,
+            float lightRange = 4.2f,
+            float lightIntensity = 1.9f)
+        {
+            if (parent == null)
+            {
+                return null;
+            }
+
+            GameObject trailGo = new GameObject("RibbonTrail");
+            trailGo.transform.SetParent(parent, false);
+            trailGo.transform.localPosition = localTrailOffset;
+
+            TrailRenderer trail = trailGo.AddComponent<TrailRenderer>();
+            trail.sharedMaterial = GetSharedTrailMaterial();
+            trail.time = Mathf.Clamp(trailTime, 0.10f, 0.45f);
+            trail.minVertexDistance = 0.06f;
+            trail.numCornerVertices = 2;
+            trail.numCapVertices = 2;
+            trail.shadowCastingMode = ShadowCastingMode.Off;
+            trail.receiveShadows = false;
+            trail.alignment = LineAlignment.View;
+            trail.widthCurve = AnimationCurve.EaseInOut(0f, startWidth, 1f, 0f);
+
+            Color coreCol = Color.Lerp(primaryColor, Color.white, 0.36f);
+            Gradient gradient = new Gradient();
+            gradient.SetKeys(
+                new GradientColorKey[]
+                {
+                    new GradientColorKey(coreCol, 0f),
+                    new GradientColorKey(primaryColor, 0.42f),
+                    new GradientColorKey(tailColor, 1f)
+                },
+                new GradientAlphaKey[]
+                {
+                    new GradientAlphaKey(0.92f, 0f),
+                    new GradientAlphaKey(0.65f, 0.45f),
+                    new GradientAlphaKey(0f, 1f)
+                }
+            );
+            trail.colorGradient = gradient;
+            trail.Clear();
+
+            if (lightIntensity > 0.01f && lightRange > 0.1f)
+            {
+                GameObject lightGo = new GameObject("ProjectileGlowLight");
+                lightGo.transform.SetParent(parent, false);
+                lightGo.transform.localPosition = Vector3.zero;
+
+                Light glowLight = lightGo.AddComponent<Light>();
+                glowLight.type = LightType.Point;
+                glowLight.color = primaryColor;
+                glowLight.range = lightRange;
+                glowLight.intensity = lightIntensity;
+                glowLight.shadows = LightShadows.None;
+                glowLight.renderMode = LightRenderMode.Auto;
+            }
+
+            return trail;
+        }
 
         public void InitStraight(
             Vector3 dir,
@@ -76,6 +166,42 @@ namespace AshenSanctum
             _homingTarget = null;
 
             transform.rotation = Quaternion.LookRotation(_direction, Vector3.up);
+
+            if (!_fxAttached)
+            {
+                _fxAttached = true;
+                if (!_isEnemyProjectile)
+                {
+                    Color primary = _useCustomHitColor ? _hitColor : MaterialPalette.AbyssVioletColor;
+                    _trailRenderer = AttachGothicTrailAndLight(
+                        transform,
+                        primary,
+                        MaterialPalette.SoulCyanColor,
+                        0.20f,
+                        0.38f,
+                        Vector3.zero,
+                        4.2f,
+                        1.9f
+                    );
+                }
+                else
+                {
+                    _trailRenderer = AttachGothicTrailAndLight(
+                        transform,
+                        MaterialPalette.BloodGlowColor,
+                        MaterialPalette.CrimsonCloakColor,
+                        0.15f,
+                        0.24f,
+                        Vector3.zero,
+                        0f,
+                        0f
+                    );
+                }
+            }
+            else if (_trailRenderer != null)
+            {
+                _trailRenderer.Clear();
+            }
         }
 
         public void InitScytheBoomerang(
@@ -106,6 +232,25 @@ namespace AshenSanctum
             _hitEnemies.Clear();
 
             transform.rotation = Quaternion.LookRotation(_direction, Vector3.up);
+
+            if (!_fxAttached)
+            {
+                _fxAttached = true;
+                _trailRenderer = AttachGothicTrailAndLight(
+                    transform,
+                    MaterialPalette.BloodGlowColor,
+                    MaterialPalette.CrimsonCloakColor,
+                    0.23f,
+                    0.38f,
+                    new Vector3(0.14f, 0f, 0f),
+                    4.2f,
+                    1.9f
+                );
+            }
+            else if (_trailRenderer != null)
+            {
+                _trailRenderer.Clear();
+            }
         }
 
         public void InitFlameVial(
@@ -128,6 +273,25 @@ namespace AshenSanctum
             _lifetime = _flightDuration + 0.25f;
 
             transform.position = _startPos;
+
+            if (!_fxAttached)
+            {
+                _fxAttached = true;
+                _trailRenderer = AttachGothicTrailAndLight(
+                    transform,
+                    MaterialPalette.BrimstoneOrangeColor,
+                    MaterialPalette.BloodGlowColor,
+                    0.24f,
+                    0.38f,
+                    Vector3.zero,
+                    4.2f,
+                    1.9f
+                );
+            }
+            else if (_trailRenderer != null)
+            {
+                _trailRenderer.Clear();
+            }
         }
 
         private void OnDestroy()
@@ -286,46 +450,42 @@ namespace AshenSanctum
                 return;
             }
 
-            IReadOnlyList<EnemyController> enemies = WaveDirector.Instance.ActiveEnemies;
             Vector3 pos = transform.position;
+            List<EnemyController> candidates = WaveDirector.Instance.FindEnemiesInRadius(pos, _radius);
 
-            for (int i = enemies.Count - 1; i >= 0; i--)
+            for (int i = 0; i < candidates.Count; i++)
             {
-                if (i >= enemies.Count)
-                {
-                    continue;
-                }
-
-                EnemyController enemy = enemies[i];
+                EnemyController enemy = candidates[i];
                 if (enemy == null || enemy.IsDead || _hitEnemies.Contains(enemy))
                 {
                     continue;
                 }
 
-                float dx = enemy.transform.position.x - pos.x;
-                float dz = enemy.transform.position.z - pos.z;
-                float hitRadius = _radius + enemy.CollisionRadius;
+                _hitEnemies.Add(enemy);
 
-                if (dx * dx + dz * dz <= hitRadius * hitRadius)
+                Vector3 impactPos = Vector3.Lerp(pos, enemy.transform.position + Vector3.up * 0.95f, 0.65f);
+                GameEvents.RaiseSpawnVfx(
+                    VfxType.AbyssalImpact,
+                    impactPos,
+                    Quaternion.LookRotation(_direction, Vector3.up),
+                    1.0f
+                );
+
+                if (_useCustomHitColor)
                 {
-                    _hitEnemies.Add(enemy);
-                    bool isCrit = _damage >= 38f;
-                    if (_useCustomHitColor)
-                    {
-                        enemy.TakeDamageWithColor(_damage, _direction, 3.6f, isCrit, _hitColor);
-                    }
-                    else
-                    {
-                        enemy.TakeDamage(_damage, _direction, 3.6f, isCrit);
-                    }
+                    enemy.TakeDamageWithColor(_damage, _direction, 3.6f, true, _hitColor);
+                }
+                else
+                {
+                    enemy.TakeDamage(_damage, _direction, 3.6f, true);
+                }
 
-                    _pierceRemaining--;
-                    if (_pierceRemaining <= 0)
-                    {
-                        gameObject.SetActive(false);
-                        Destroy(gameObject);
-                        return;
-                    }
+                _pierceRemaining--;
+                if (_pierceRemaining <= 0)
+                {
+                    gameObject.SetActive(false);
+                    Destroy(gameObject);
+                    return;
                 }
             }
         }
@@ -401,32 +561,19 @@ namespace AshenSanctum
                 return;
             }
 
-            IReadOnlyList<EnemyController> enemies = WaveDirector.Instance.ActiveEnemies;
             Vector3 pos = transform.position;
+            List<EnemyController> candidates = WaveDirector.Instance.FindEnemiesInRadius(pos, _radius);
 
-            for (int i = enemies.Count - 1; i >= 0; i--)
+            for (int i = 0; i < candidates.Count; i++)
             {
-                if (i >= enemies.Count)
-                {
-                    continue;
-                }
-
-                EnemyController enemy = enemies[i];
+                EnemyController enemy = candidates[i];
                 if (enemy == null || enemy.IsDead || _hitEnemies.Contains(enemy))
                 {
                     continue;
                 }
 
-                float dx = enemy.transform.position.x - pos.x;
-                float dz = enemy.transform.position.z - pos.z;
-                float hitRadius = _radius + enemy.CollisionRadius;
-
-                if (dx * dx + dz * dz <= hitRadius * hitRadius)
-                {
-                    _hitEnemies.Add(enemy);
-                    bool isCrit = _damage >= 46f;
-                    enemy.TakeDamage(_damage, knockDir, knockForce, isCrit);
-                }
+                _hitEnemies.Add(enemy);
+                enemy.TakeDamage(_damage, knockDir, knockForce, true);
             }
         }
 
@@ -460,6 +607,14 @@ namespace AshenSanctum
                     );
                 }
 
+                float explosionScale = Mathf.Clamp(_poolRadius / 2.4f, 0.95f, 1.45f);
+                GameEvents.RaiseSpawnVfx(
+                    VfxType.FlameExplosion,
+                    landPos + Vector3.up * 0.15f,
+                    Quaternion.identity,
+                    explosionScale
+                );
+                GameEvents.RaiseCameraShake(0.16f, 0.14f);
                 GameEvents.RaisePlaySfx(SfxType.FirePool, 0.9f);
                 gameObject.SetActive(false);
                 Destroy(gameObject);

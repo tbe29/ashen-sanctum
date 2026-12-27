@@ -40,6 +40,13 @@ namespace AshenSanctum
         public static event Action<Vector3, string, Color, bool> OnSpawnFloatingText; // worldPos, text, color, isCrit
         public static event Action<float, float> OnCameraShake;                       // intensity, duration
 
+        // Sprint 3 Overdrive: Weather, Storm Flash, Hitstop, FOV Punch & Kill Streaks
+        public static event Action<int> OnWaveChanged;                                // waveIndex (1..5)
+        public static event Action<float, Color> OnArenaLightningFlash;               // intensity01, flashColor
+        public static event Action<float> OnHitstopRequested;                         // durationSec
+        public static event Action<float, float> OnCameraFovPunch;                    // deltaFovDegrees, durationSec
+        public static event Action<int, string> OnKillStreakUpdated;                  // streakCount, tierTitle
+
         // Safe Raise Helpers
         public static void RaiseGameStateChanged(GameState state) { OnGameStateChanged?.Invoke(state); }
         public static void RaiseRunStarted() { OnRunStarted?.Invoke(); }
@@ -63,6 +70,11 @@ namespace AshenSanctum
         public static void RaiseSpawnVfx(VfxType vfx, Vector3 pos, Quaternion rot, float scale = 1.0f) { OnSpawnVfx?.Invoke(vfx, pos, rot, scale); }
         public static void RaiseSpawnFloatingText(Vector3 pos, string text, Color color, bool isCrit = false) { OnSpawnFloatingText?.Invoke(pos, text, color, isCrit); }
         public static void RaiseCameraShake(float intensity, float duration) { OnCameraShake?.Invoke(intensity, duration); }
+        public static void RaiseWaveChanged(int waveIndex) { OnWaveChanged?.Invoke(waveIndex); }
+        public static void RaiseArenaLightningFlash(float intensity01, Color flashColor) { OnArenaLightningFlash?.Invoke(intensity01, flashColor); }
+        public static void RaiseHitstopRequested(float durationSec) { OnHitstopRequested?.Invoke(durationSec); }
+        public static void RaiseCameraFovPunch(float deltaFovDegrees, float durationSec) { OnCameraFovPunch?.Invoke(deltaFovDegrees, durationSec); }
+        public static void RaiseKillStreakUpdated(int streakCount, string tierTitle) { OnKillStreakUpdated?.Invoke(streakCount, tierTitle); }
 
         public static void ClearAll()
         {
@@ -88,6 +100,11 @@ namespace AshenSanctum
             OnSpawnVfx = null;
             OnSpawnFloatingText = null;
             OnCameraShake = null;
+            OnWaveChanged = null;
+            OnArenaLightningFlash = null;
+            OnHitstopRequested = null;
+            OnCameraFovPunch = null;
+            OnKillStreakUpdated = null;
         }
     }
 }

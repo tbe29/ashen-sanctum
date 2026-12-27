@@ -33,7 +33,8 @@ namespace AshenSanctum.Editor
             "Particles/Standard Unlit",
             "Sprites/Default",
             "Unlit/Color",
-            "UI/Default"
+            "UI/Default",
+            "Hidden/AshenSanctum/GothicBloom"
         };
 
         /// <summary>
@@ -140,6 +141,10 @@ namespace AshenSanctum.Editor
             {
                 string shaderName = RequiredBuiltInShaders[i];
                 Shader shader = Shader.Find(shaderName);
+                if (shader == null && shaderName == "Hidden/AshenSanctum/GothicBloom")
+                {
+                    shader = Resources.Load<Shader>("Shaders/GothicBloom");
+                }
                 if (shader == null)
                 {
                     Debug.LogWarning("[Ashen Sanctum] Required built-in shader not found: " + shaderName);

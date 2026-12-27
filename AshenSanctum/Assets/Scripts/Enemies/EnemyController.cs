@@ -50,6 +50,14 @@ namespace AshenSanctum
         private bool _bossEnragedAnnounced;
         private bool _bossFrenzyAnnounced;
 
+        private static float _lastCritFeedbackUnscaledTime = -10f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            _lastCritFeedbackUnscaledTime = -10f;
+        }
+
         public void Initialize(EnemyType type, float hpMultiplier, float damageMultiplier, float speedMultiplier)
         {
             _config = EnemyData.GetConfig(type);
@@ -91,21 +99,46 @@ namespace AshenSanctum
             _bossFrenzyAnnounced = false;
         }
 
-        public void TakeDamage(float amount, Vector3 knockbackDir, float knockbackForce, bool isCrit = false)
+        public void TakeDamage(
+            float amount,
+            Vector3 knockbackDir,
+            float knockbackForce,
+            bool allowCrit = true,
+            bool isSplashDamage = false)
         {
-            TakeDamageInternal(amount, knockbackDir, knockbackForce, isCrit, false, Color.white);
+            TakeDamageInternal(amount, knockbackDir, knockbackForce, allowCrit, isSplashDamage, false, Color.white);
         }
 
-        public void TakeDamageWithColor(float amount, Vector3 knockbackDir, float knockbackForce, bool isCrit, Color textColor)
+        public void TakeDamageWithColor(
+            float amount,
+            Vector3 knockbackDir,
+            float knockbackForce,
+            bool allowCrit,
+            Color textColor,
+            bool isSplashDamage = false)
         {
-            TakeDamageInternal(amount, knockbackDir, knockbackForce, isCrit, true, textColor);
+            TakeDamageInternal(amount, knockbackDir, knockbackForce, allowCrit, isSplashDamage, true, textColor);
+        }
+
+        private static float CalculateCritChance()
+        {
+            float chance = 0.16f;
+            if (PlayerController.Instance != null && PlayerController.Instance.Stats != null)
+            {
+                PlayerStats stats = PlayerController.Instance.Stats;
+                int sealLv = stats.GetRelicLevel(RelicType.ExecutionerSeal);
+                float extraDmgBonus = Mathf.Max(0f, stats.DamageMultiplier - (1.0f + 0.18f * sealLv));
+                chance += 0.04f * sealLv + extraDmgBonus * 0.25f;
+            }
+            return Mathf.Clamp(chance, 0.16f, 0.45f);
         }
 
         private void TakeDamageInternal(
             float amount,
             Vector3 knockbackDir,
             float knockbackForce,
-            bool isCrit,
+            bool allowCrit,
+            bool isSplashDamage,
             bool hasCustomColor,
             Color customColor)
         {
@@ -114,15 +147,26 @@ namespace AshenSanctum
                 return;
             }
 
+            bool isCrit = false;
+            if (allowCrit && !isSplashDamage)
+            {
+                isCrit = Random.value < CalculateCritChance();
+                if (isCrit)
+                {
+                    amount *= 1.85f;
+                }
+            }
+
             int dmgInt = Mathf.Max(1, Mathf.RoundToInt(amount));
             CurrentHealth = Mathf.Max(0f, CurrentHealth - dmgInt);
 
             if (_animator != null)
             {
-                _animator.TriggerHitFlash(0.09f);
+                _animator.TriggerHitFlash(isCrit ? 0.12f : 0.09f);
             }
 
-            float effectiveKb = knockbackForce * (1f - Mathf.Clamp01(_config.KnockbackResistance));
+            float kbScale = isCrit ? 1.15f : 1.0f;
+            float effectiveKb = knockbackForce * kbScale * (1f - Mathf.Clamp01(_config.KnockbackResistance));
             if (effectiveKb > 0.05f)
             {
                 knockbackDir.y = 0f;
@@ -132,27 +176,35 @@ namespace AshenSanctum
                 }
             }
 
-            Vector3 sparkPos = transform.position + Vector3.up * (IsBoss ? 2.1f : 0.95f);
-            GameEvents.RaiseSpawnVfx(VfxType.HitSpark, sparkPos, Quaternion.identity, isCrit ? 1.25f : 0.9f);
-            GameEvents.RaisePlaySfx(SfxType.Hit, isCrit ? 0.95f : 0.7f);
-
-            Color textCol;
-            if (hasCustomColor)
+            Vector3 hitPos = transform.position + Vector3.up * (IsBoss ? 2.1f : 0.95f);
+            if (isCrit)
             {
-                textCol = customColor;
-            }
-            else if (isCrit)
-            {
-                textCol = MaterialPalette.HolyGoldColor;
+                GameEvents.RaiseSpawnVfx(VfxType.CritImpact, hitPos, Quaternion.identity, 1.0f);
+                if (Time.unscaledTime - _lastCritFeedbackUnscaledTime >= 0.055f)
+                {
+                    _lastCritFeedbackUnscaledTime = Time.unscaledTime;
+                    GameEvents.RaisePlaySfx(SfxType.CritHit, 0.9f);
+                    GameEvents.RaiseHitstopRequested(0.026f);
+                }
             }
             else
             {
-                textCol = new Color(0.96f, 0.94f, 0.88f, 1f);
+                GameEvents.RaiseSpawnVfx(VfxType.HitSpark, hitPos, Quaternion.identity, 0.9f);
+                GameEvents.RaisePlaySfx(SfxType.Hit, isSplashDamage ? 0.55f : 0.7f);
             }
 
             Vector3 jitter = new Vector3(Random.Range(-0.35f, 0.35f), 0f, Random.Range(-0.25f, 0.25f));
             Vector3 textPos = transform.position + Vector3.up * (IsBoss ? 3.4f : 1.75f) + jitter;
-            GameEvents.RaiseSpawnFloatingText(textPos, dmgInt.ToString(), textCol, isCrit);
+
+            if (isCrit)
+            {
+                GameEvents.RaiseSpawnFloatingText(textPos, "CRIT " + dmgInt + "!", MaterialPalette.HolyGoldColor, true);
+            }
+            else
+            {
+                Color textCol = hasCustomColor ? customColor : new Color(0.96f, 0.94f, 0.88f, 1f);
+                GameEvents.RaiseSpawnFloatingText(textPos, dmgInt.ToString(), textCol, false);
+            }
 
             if (IsBoss)
             {
@@ -161,11 +213,11 @@ namespace AshenSanctum
 
             if (CurrentHealth <= 0f)
             {
-                Die();
+                Die(isCrit, isSplashDamage, dmgInt);
             }
         }
 
-        private void Die()
+        private void Die(bool killedByCrit, bool isSplashDamage, int killingBlowDamage)
         {
             if (IsDead)
             {
@@ -186,6 +238,9 @@ namespace AshenSanctum
 
             if (IsBoss)
             {
+                GameEvents.RaiseHitstopRequested(0.12f);
+                GameEvents.RaiseArenaLightningFlash(1.0f, MaterialPalette.HolyGoldColor);
+                GameEvents.RaiseCameraFovPunch(-3.5f, 0.5f);
                 GameEvents.RaiseBossDefeated(_config.DisplayName);
             }
             else if (_config.ExpValue > 0 && WaveDirector.Instance != null)
@@ -203,8 +258,62 @@ namespace AshenSanctum
                 GameManager.Instance.RegisterKill(Type, deathPos, IsBoss);
             }
 
+            bool triggerSoulDetonation = (!IsBoss) && ((killedByCrit && !isSplashDamage) || Type == EnemyType.IronGargoyle);
+            if (triggerSoulDetonation)
+            {
+                TriggerSoulDetonation(deathPos, killingBlowDamage);
+            }
+
             gameObject.SetActive(false);
             Destroy(gameObject);
+        }
+
+        private void TriggerSoulDetonation(Vector3 deathPos, int killingBlowDamage)
+        {
+            GameEvents.RaiseSpawnVfx(
+                VfxType.SoulDetonation,
+                deathPos + Vector3.up * 0.7f,
+                Quaternion.identity,
+                Type == EnemyType.IronGargoyle ? 1.25f : 1.0f
+            );
+            GameEvents.RaiseCameraShake(0.24f, 0.16f);
+
+            if (WaveDirector.Instance == null)
+            {
+                return;
+            }
+
+            float baseRefDamage = Type == EnemyType.IronGargoyle
+                ? Mathf.Max(killingBlowDamage, MaxHealth * 0.85f)
+                : Mathf.Max(10f, killingBlowDamage);
+            float splashDamage = Mathf.Max(4f, baseRefDamage * 0.38f);
+
+            List<EnemyController> victims = WaveDirector.Instance.FindEnemiesInRadius(deathPos, 2.6f);
+            for (int i = 0; i < victims.Count; i++)
+            {
+                EnemyController victim = victims[i];
+                if (victim == null || victim == this || victim.IsDead)
+                {
+                    continue;
+                }
+
+                Vector3 blastDir = victim.transform.position - deathPos;
+                blastDir.y = 0f;
+                if (blastDir.sqrMagnitude < 0.001f)
+                {
+                    float randAngle = Random.Range(0f, Mathf.PI * 2f);
+                    blastDir = new Vector3(Mathf.Cos(randAngle), 0f, Mathf.Sin(randAngle));
+                }
+
+                victim.TakeDamageWithColor(
+                    splashDamage,
+                    blastDir.normalized,
+                    5.8f,
+                    false,
+                    MaterialPalette.BloodGlowColor,
+                    true
+                );
+            }
         }
 
         private void OnDestroy()
@@ -484,8 +593,12 @@ namespace AshenSanctum
         private void ExecuteBossSlamExplosion(PlayerController player, Vector3 fallbackDir)
         {
             GameEvents.RaiseSpawnVfx(VfxType.BossSlamExplosion, _slamTargetPos, Quaternion.identity, BossSlamRadius);
+            GameEvents.RaisePlaySfx(SfxType.BossSlam, 1.15f);
+            GameEvents.RaisePlaySfx(SfxType.Lightning, 0.95f);
+            GameEvents.RaiseArenaLightningFlash(0.65f, MaterialPalette.BloodGlowColor);
+            GameEvents.RaiseCameraFovPunch(-2.2f, 0.28f);
+            GameEvents.RaiseHitstopRequested(0.045f);
             GameEvents.RaiseCameraShake(0.55f, 0.35f);
-            GameEvents.RaisePlaySfx(SfxType.Lightning, 1.2f);
 
             if (player == null || player.IsDead)
             {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace AshenSanctum
@@ -67,6 +68,9 @@ namespace AshenSanctum
         private static Texture2D _radialGlowTex;
         private static Texture2D _wallStoneTex;
         private static Texture2D _runeRingTex;
+        private static Texture2D _rainStreakTex;
+        private static Material _rainSplashRingMat;
+        private static readonly Dictionary<int, Material> _weatherStreakMaterials = new Dictionary<int, Material>(8);
         private static bool _initialized;
 
         public static void Initialize()
@@ -81,88 +85,90 @@ namespace AshenSanctum
             Texture2D wallTex = GetWallStoneTexture();
             Texture2D sanctumDecal = GetSanctumFloorDecalTexture();
             Texture2D radialGlow = GetRadialGlowTexture();
+            GetRainStreakTexture();
 
             // Stone & Architectural Materials
-            ObsidianStone = CreateOpaqueMaterial(ObsidianColor, 0.12f, 0.34f);
-            WeatheredGranite = CreateOpaqueMaterial(GraniteColor, 0.06f, 0.22f, wallTex);
-            WallStone = CreateOpaqueMaterial(new Color(0.165f, 0.155f, 0.195f, 1f), 0.05f, 0.18f, wallTex);
+            ObsidianStone = CreateOpaqueMaterial(ObsidianColor, 0.14f, 0.38f);
+            WeatheredGranite = CreateOpaqueMaterial(GraniteColor, 0.08f, 0.28f, wallTex);
+            WallStone = CreateOpaqueMaterial(new Color(0.165f, 0.155f, 0.195f, 1f), 0.06f, 0.22f, wallTex);
             WallStone.mainTextureScale = new Vector2(2f, 1.5f);
 
-            GravestoneStone = CreateOpaqueMaterial(new Color(0.22f, 0.21f, 0.25f, 1f), 0.04f, 0.15f);
-            OuterEarth = CreateOpaqueMaterial(new Color(0.068f, 0.060f, 0.082f, 1f), 0.0f, 0.08f);
+            GravestoneStone = CreateOpaqueMaterial(new Color(0.22f, 0.21f, 0.25f, 1f), 0.04f, 0.18f);
+            OuterEarth = CreateOpaqueMaterial(new Color(0.068f, 0.060f, 0.082f, 1f), 0.0f, 0.10f);
 
-            CrackedFloorStone = CreateOpaqueMaterial(new Color(0.68f, 0.65f, 0.74f, 1f), 0.05f, 0.24f, cobble);
+            // Wet rain-slicked cobblestones catch dynamic brazier firelight & storm lightning highlights
+            CrackedFloorStone = CreateOpaqueMaterial(new Color(0.68f, 0.65f, 0.74f, 1f), 0.08f, 0.36f, cobble);
             CrackedFloorStone.mainTextureScale = new Vector2(14f, 14f);
 
             SanctumRuneFloor = CreateTransparentTexturedMaterial(
-                new Color(0.85f, 0.12f, 0.22f, 0.72f),
+                new Color(1.35f, 0.16f, 0.30f, 0.78f),
                 sanctumDecal,
                 true);
             SanctumRuneFloor.renderQueue = 2995;
 
             // Metals & Cloth
-            AgedIron = CreateOpaqueMaterial(new Color(0.17f, 0.17f, 0.20f, 1f), 0.68f, 0.38f);
-            DarkSteel = CreateOpaqueMaterial(new Color(0.24f, 0.25f, 0.31f, 1f), 0.78f, 0.54f);
-            AntiqueGold = CreateOpaqueMaterial(AntiqueGoldColor, 0.82f, 0.62f);
+            AgedIron = CreateOpaqueMaterial(new Color(0.17f, 0.17f, 0.20f, 1f), 0.68f, 0.42f);
+            DarkSteel = CreateOpaqueMaterial(new Color(0.24f, 0.25f, 0.31f, 1f), 0.78f, 0.56f);
+            AntiqueGold = CreateOpaqueMaterial(AntiqueGoldColor, 0.84f, 0.66f);
             DarkLeather = CreateOpaqueMaterial(new Color(0.14f, 0.10f, 0.11f, 1f), 0.08f, 0.28f);
             RustyBlade = CreateOpaqueMaterial(new Color(0.34f, 0.22f, 0.18f, 1f), 0.52f, 0.28f);
 
             CrimsonCloak = CreateEmissiveMaterial(
                 CrimsonCloakColor,
-                new Color(0.45f, 0.04f, 0.08f, 1f),
-                0.35f,
+                new Color(0.52f, 0.05f, 0.10f, 1f),
+                0.45f,
                 0.05f,
                 0.22f);
 
-            // Vivid Emissive Gameplay Accents
-            BloodGlow = CreateEmissiveMaterial(BloodGlowColor, BloodGlowColor, 2.3f, 0.15f, 0.5f);
+            // HDR Overdrive Emissive Gameplay Accents (>1.0 intensity drives GPU Bloom halo!)
+            BloodGlow = CreateEmissiveMaterial(BloodGlowColor, BloodGlowColor, 2.6f, 0.15f, 0.5f);
             SoulCyanGlow = CreateEmissiveMaterial(SoulCyanColor, SoulCyanColor, 2.4f, 0.1f, 0.65f);
-            AbyssVioletGlow = CreateEmissiveMaterial(AbyssVioletColor, AbyssVioletColor, 2.2f, 0.15f, 0.55f);
+            AbyssVioletGlow = CreateEmissiveMaterial(AbyssVioletColor, AbyssVioletColor, 2.3f, 0.15f, 0.55f);
             HolyGoldGlow = CreateEmissiveMaterial(HolyGoldColor, HolyGoldColor, 2.5f, 0.2f, 0.65f);
-            BrimstoneOrangeGlow = CreateEmissiveMaterial(BrimstoneOrangeColor, BrimstoneOrangeColor, 2.4f, 0.1f, 0.45f);
-            GhoulEyeGlow = CreateEmissiveMaterial(new Color(0.95f, 0.78f, 0.25f, 1f), new Color(1.0f, 0.75f, 0.20f, 1f), 2.0f, 0f, 0.4f);
-            HealGreenGlow = CreateEmissiveMaterial(HealGreenColor, HealGreenColor, 2.1f, 0.1f, 0.5f);
+            BrimstoneOrangeGlow = CreateEmissiveMaterial(BrimstoneOrangeColor, BrimstoneOrangeColor, 2.6f, 0.1f, 0.45f);
+            GhoulEyeGlow = CreateEmissiveMaterial(new Color(0.95f, 0.78f, 0.25f, 1f), new Color(1.0f, 0.75f, 0.20f, 1f), 2.3f, 0f, 0.4f);
+            HealGreenGlow = CreateEmissiveMaterial(HealGreenColor, HealGreenColor, 2.3f, 0.1f, 0.5f);
 
             // Enemy Specific Materials
             BoneIvory = CreateOpaqueMaterial(BoneIvoryColor, 0.05f, 0.32f);
             GhoulFlesh = CreateOpaqueMaterial(new Color(0.32f, 0.39f, 0.33f, 1f), 0.05f, 0.26f);
             AcolyteRobe = CreateEmissiveMaterial(
                 new Color(0.36f, 0.05f, 0.11f, 1f),
-                new Color(0.28f, 0.02f, 0.06f, 1f),
-                0.4f,
+                new Color(0.34f, 0.03f, 0.08f, 1f),
+                0.48f,
                 0.05f,
                 0.22f);
 
             WraithMist = CreateEmissiveMaterial(
                 new Color(0.18f, 0.14f, 0.34f, 1f),
                 new Color(0.26f, 0.48f, 0.76f, 1f),
-                0.95f,
+                1.25f,
                 0.05f,
                 0.35f);
 
             BossArmor = CreateEmissiveMaterial(
                 new Color(0.11f, 0.09f, 0.13f, 1f),
-                new Color(0.30f, 0.03f, 0.06f, 1f),
-                0.32f,
+                new Color(0.42f, 0.04f, 0.09f, 1f),
+                0.55f,
                 0.78f,
-                0.60f);
+                0.62f);
 
             BossMantle = CreateEmissiveMaterial(
                 new Color(0.32f, 0.04f, 0.08f, 1f),
-                new Color(0.55f, 0.05f, 0.10f, 1f),
-                0.55f,
+                new Color(0.65f, 0.06f, 0.12f, 1f),
+                0.85f,
                 0.1f,
                 0.28f);
 
             StainedGlassCrimson = CreateEmissiveMaterial(
                 new Color(0.55f, 0.08f, 0.18f, 1f),
-                new Color(0.75f, 0.12f, 0.24f, 1f),
-                1.1f,
+                new Color(0.88f, 0.12f, 0.26f, 1f),
+                2.35f,
                 0.15f,
-                0.8f);
+                0.82f);
 
             // Hit Flash & Contact Shadow
-            HitFlashWhite = CreateEmissiveMaterial(Color.white, Color.white, 2.0f, 0f, 0.15f);
+            HitFlashWhite = CreateEmissiveMaterial(Color.white, Color.white, 2.5f, 0f, 0.15f);
 
             ShadowDecal = CreateTransparentTexturedMaterial(
                 new Color(0.015f, 0.01f, 0.025f, 0.68f),
@@ -174,33 +180,33 @@ namespace AshenSanctum
             ParticleAdditive = CreateParticleMaterial(radialGlow, true);
             ParticleAlphaBlended = CreateParticleMaterial(radialGlow, false);
 
-            // Cached Shared Projectile / Aura / Pool Transparent Materials (zero runtime allocation)
+            // Cached Shared Projectile / Aura / Pool Transparent HDR Materials (zero runtime allocation)
             ScytheAuraMat = CreateTransparentTexturedMaterial(
-                new Color(1f, 0.16f, 0.28f, 0.55f),
+                new Color(1.55f, 0.20f, 0.36f, 0.62f),
                 radialGlow,
                 true);
             ScytheAuraMat.renderQueue = 3003;
 
             SoulLanternHaloMat = CreateTransparentTexturedMaterial(
-                new Color(0.25f, 0.95f, 1f, 0.55f),
+                new Color(0.34f, 1.45f, 1.55f, 0.62f),
                 radialGlow,
                 true);
             SoulLanternHaloMat.renderQueue = 3003;
 
             FlamePoolRingMat = CreateTransparentTexturedMaterial(
-                new Color(1.0f, 0.42f, 0.10f, 0.90f),
+                new Color(1.85f, 0.72f, 0.16f, 0.94f),
                 GetRuneRingTexture(),
                 true);
             FlamePoolRingMat.renderQueue = 3002;
 
             FlamePoolCoreMat = CreateTransparentTexturedMaterial(
-                new Color(0.95f, 0.22f, 0.06f, 0.72f),
+                new Color(1.60f, 0.36f, 0.10f, 0.80f),
                 radialGlow,
                 true);
             FlamePoolCoreMat.renderQueue = 3001;
 
             BossAuraRingMat = CreateTransparentTexturedMaterial(
-                new Color(0.95f, 0.12f, 0.22f, 0.78f),
+                new Color(1.65f, 0.18f, 0.32f, 0.85f),
                 GetRuneRingTexture(),
                 true);
             BossAuraRingMat.renderQueue = 2998;
@@ -265,11 +271,20 @@ namespace AshenSanctum
         public static Material CreateEmissiveMaterial(Color baseColor, Color emissionColor, float emissionIntensity = 2.0f, float metallic = 0.1f, float smoothness = 0.4f)
         {
             Material mat = CreateOpaqueMaterial(baseColor, metallic, smoothness, null);
+            Color hdrEmission = emissionColor * emissionIntensity;
+            hdrEmission.a = 1f;
+
             if (mat.HasProperty("_EmissionColor"))
             {
                 mat.EnableKeyword("_EMISSION");
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
-                mat.SetColor("_EmissionColor", emissionColor * emissionIntensity);
+                mat.SetColor("_EmissionColor", hdrEmission);
+            }
+            else if (mat.HasProperty("_Color"))
+            {
+                Color hdrFallback = baseColor + emissionColor * (emissionIntensity * 0.45f);
+                hdrFallback.a = 1f;
+                mat.SetColor("_Color", hdrFallback);
             }
 
             return mat;
@@ -310,14 +325,124 @@ namespace AshenSanctum
 
             if (mat.HasProperty("_TintColor"))
             {
-                // Legacy Particle shaders multiply output by 2.0 * _TintColor
+                // Legacy Particle shaders multiply output by 2.0 * _TintColor (supports HDR RGB > 1.0 for GPU Bloom)
                 float mult = additive ? 0.58f : 0.50f;
-                mat.SetColor("_TintColor", new Color(color.r * mult, color.g * mult, color.b * mult, color.a * 0.5f));
+                mat.SetColor("_TintColor", new Color(color.r * mult, color.g * mult, color.b * mult, Mathf.Clamp01(color.a) * 0.5f));
             }
             else if (mat.HasProperty("_Color"))
             {
                 mat.SetColor("_Color", color);
             }
+        }
+
+        public static Texture2D GetRainStreakTexture()
+        {
+            if (_rainStreakTex != null) return _rainStreakTex;
+
+            const int width = 16;
+            const int height = 64;
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, true);
+            tex.name = "Procedural_RainStreak16x64";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+
+            Color[] pixels = new Color[width * height];
+            const float halfW = width * 0.5f;
+
+            for (int y = 0; y < height; y++)
+            {
+                float v = (y + 0.5f) / height;
+
+                // Tapered vertical droplet/streak profile: long trailing tail -> bright droplet head -> clean zero tip
+                float vProfile;
+                if (v <= 0.72f)
+                {
+                    float tailT = Mathf.Clamp01(v / 0.72f);
+                    vProfile = Mathf.Pow(Mathf.Sin(tailT * Mathf.PI * 0.5f), 1.35f);
+                }
+                else
+                {
+                    float headT = Mathf.Clamp01((v - 0.72f) / 0.28f);
+                    vProfile = Mathf.Cos(headT * Mathf.PI * 0.5f);
+                }
+
+                // Guarantee zero border bleed at top & bottom rows
+                float vEdgeMask = Mathf.SmoothStep(0f, 0.06f, v) * (1f - Mathf.SmoothStep(0.94f, 1.0f, v));
+                vProfile *= vEdgeMask;
+
+                for (int x = 0; x < width; x++)
+                {
+                    float dx = Mathf.Abs((x + 0.5f - halfW) / halfW);
+                    float uFalloff = Mathf.Clamp01(1f - dx);
+
+                    // Crisp hot center filament + soft outer glow halo, zero at left/right edges
+                    float core = Mathf.Pow(uFalloff, 3.2f);
+                    float halo = Mathf.Pow(uFalloff, 1.35f) * 0.42f;
+                    float uProfile = Mathf.Clamp01(core + halo) * (1f - Mathf.SmoothStep(0.88f, 1.0f, dx));
+
+                    float alpha = Mathf.Clamp01(uProfile * vProfile);
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            _rainStreakTex = tex;
+            return _rainStreakTex;
+        }
+
+        public static Material GetWeatherStreakMaterial(Color tint)
+        {
+            int qr = Mathf.Clamp(Mathf.RoundToInt(tint.r * 100f), 0, 1000);
+            int qg = Mathf.Clamp(Mathf.RoundToInt(tint.g * 100f), 0, 1000);
+            int qb = Mathf.Clamp(Mathf.RoundToInt(tint.b * 100f), 0, 1000);
+            int qa = Mathf.Clamp(Mathf.RoundToInt(tint.a * 100f), 0, 100);
+            int key = (((qr * 1009) ^ qg) * 1009 ^ qb) * 131 ^ qa;
+
+            Material cached;
+            if (_weatherStreakMaterials.TryGetValue(key, out cached) && cached != null)
+            {
+                return cached;
+            }
+
+            Material mat = CreateParticleMaterial(GetRainStreakTexture(), true);
+            mat.name = "Procedural_WeatherStreakAdditive";
+
+            if (mat.HasProperty("_TintColor"))
+            {
+                // 0.5 * 2.0 == 1.0 exact pass-through scaled by HDR tint
+                mat.SetColor("_TintColor", new Color(tint.r * 0.5f, tint.g * 0.5f, tint.b * 0.5f, Mathf.Clamp01(tint.a) * 0.5f));
+            }
+            else if (mat.HasProperty("_Color"))
+            {
+                mat.SetColor("_Color", tint);
+            }
+
+            mat.renderQueue = 3012;
+            if (_weatherStreakMaterials.Count < 24)
+            {
+                _weatherStreakMaterials[key] = mat;
+            }
+
+            return mat;
+        }
+
+        public static Material GetRainStreakMaterial()
+        {
+            return GetWeatherStreakMaterial(Color.white);
+        }
+
+        public static Material GetRainSplashRingMaterial()
+        {
+            if (_rainSplashRingMat != null)
+            {
+                return _rainSplashRingMat;
+            }
+
+            _rainSplashRingMat = CreateParticleMaterial(GetRuneRingTexture(), true);
+            _rainSplashRingMat.name = "Procedural_RainSplashRingAdditive";
+            _rainSplashRingMat.renderQueue = 3009;
+            return _rainSplashRingMat;
         }
 
         private static Material CreateParticleMaterial(Texture2D mainTex, bool additive)
